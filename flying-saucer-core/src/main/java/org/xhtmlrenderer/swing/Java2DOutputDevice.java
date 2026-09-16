@@ -322,7 +322,7 @@ public class Java2DOutputDevice extends AbstractOutputDevice implements OutputDe
 		{
 	        if (pt.getColor() instanceof FSRGBColor) {
 	            FSRGBColor rgb = (FSRGBColor) pt.getColor();
-	            colors[i] = new Color(rgb.getRed(), rgb.getGreen(), rgb.getBlue());
+	            colors[i] = toColor(rgb);
 	        } else {
 	            throw new RuntimeException("internal error: unsupported color class " + pt.getColor().getClass().getName());
 	        }
@@ -340,4 +340,9 @@ public class Java2DOutputDevice extends AbstractOutputDevice implements OutputDe
 		_graphics.fillRect(x, y, width, height);
 		_graphics.setPaint(null);
 	}
+
+    static Color toColor(FSRGBColor color) {
+        return new Color(color.getRed(), color.getGreen(), color.getBlue(),
+                Math.round(color.getAlpha() * 255));
+    }
 }
