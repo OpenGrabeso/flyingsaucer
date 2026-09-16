@@ -1,6 +1,6 @@
 /*
  * {{{ header & license
- * Copyright (c) 2007 Wisconsin Court System
+ * Copyright (c) 2007-2025 Wisconsin Court System
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public License
@@ -19,80 +19,68 @@
  */
 package org.xhtmlrenderer.layout;
 
-import java.util.Iterator;
-import java.util.List;
-
+import com.google.errorprone.annotations.CheckReturnValue;
 import org.xhtmlrenderer.css.constants.IdentValue;
 
-public class CounterFunction {
-    private IdentValue _listStyleType;
-    private int _counterValue;
-    private List _counterValues;
-    private String _separator;
+import static java.util.Locale.ROOT;
 
-    public CounterFunction(int counterValue, IdentValue listStyleType) {
+public class CounterFunction implements CssFunction {
+    private static final String GREEK_UPPER_LETTERS="ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ";
+    private static final String GREEK_LOWER_LETTERS="αβγδεζηθικλμνξοπρστυφχψω";
+
+    private final IdentValue _listStyleType;
+    private final int _counterValue;
+
+    CounterFunction(int counterValue, IdentValue listStyleType) {
         _counterValue = counterValue;
         _listStyleType = listStyleType;
     }
 
-    public CounterFunction(List counterValues, String separator, IdentValue listStyleType) {
-        _counterValues = counterValues;
-        _separator = separator;
-        _listStyleType = listStyleType;
-    }
-
+    @CheckReturnValue
+    @Override
     public String evaluate() {
-        if (_counterValues == null) {
-            return createCounterText(_listStyleType, _counterValue);
-        }
-        StringBuffer sb = new StringBuffer();
-        for (Iterator i = _counterValues.iterator(); i.hasNext();) {
-            Integer value = (Integer) i.next();
-            sb.append(createCounterText(_listStyleType, value.intValue()));
-            if (i.hasNext()) sb.append(_separator);
-        }
-        return sb.toString();
+        return createCounterText(_listStyleType, _counterValue);
     }
 
     public static String createCounterText(IdentValue listStyle, int listCounter) {
-        String text;
         if (listStyle == IdentValue.LOWER_LATIN || listStyle == IdentValue.LOWER_ALPHA) {
-            text = toLatin(listCounter).toLowerCase();
+            return toLatin(listCounter - 1).toLowerCase(ROOT);
         } else if (listStyle == IdentValue.UPPER_LATIN || listStyle == IdentValue.UPPER_ALPHA) {
-            text = toLatin(listCounter).toUpperCase();
+            return toLatin(listCounter - 1).toUpperCase(ROOT);
         } else if (listStyle == IdentValue.LOWER_ROMAN) {
-            text = toRoman(listCounter).toLowerCase();
+            return toRoman(listCounter).toLowerCase(ROOT);
+        } else if (listStyle == IdentValue.LOWER_GREEK) {
+            return toGreekLower(listCounter - 1);
+        } else if (listStyle == IdentValue.UPPER_GREEK) {
+            return toGreekUpper(listCounter - 1);
         } else if (listStyle == IdentValue.UPPER_ROMAN) {
-            text = toRoman(listCounter).toUpperCase();
+            return toRoman(listCounter).toUpperCase(ROOT);
         } else if (listStyle == IdentValue.DECIMAL_LEADING_ZERO) {
-            text = (listCounter >= 10 ? "" : "0") + listCounter;
-        } else { // listStyle == IdentValue.DECIMAL or anything else
-            text = Integer.toString(listCounter);
+            return (listCounter >= 10 ? "" : "0") + listCounter;
+        } else {
+            return Integer.toString(listCounter);
         }
-        return text;
     }
 
+    private static String toLatin(int zeroBasedIndex) {
+        return zeroBasedIndex < 0 ? "" : toLatin(zeroBasedIndex / 26 - 1) + (char) ('A' + zeroBasedIndex % 26);
+    }
 
-    private static String toLatin(int val) {
-        String result = "";
-        val -= 1;
-        while (val >= 0) {
-            int letter = val % 26;
-            val = val / 26 - 1;
-            result = ((char) (letter + 65)) + result;
-        }
-        return result;
+    private static String toGreekUpper(int zeroBasedIndex) {
+        return zeroBasedIndex < 0 ? "" : toGreekUpper(zeroBasedIndex / 24 - 1) + GREEK_UPPER_LETTERS.charAt(zeroBasedIndex % 24);
+    }
+
+    private static String toGreekLower(int zeroBasedIndex) {
+        return zeroBasedIndex < 0 ? "" : toGreekLower(zeroBasedIndex / 24 - 1) + GREEK_LOWER_LETTERS.charAt(zeroBasedIndex % 24);
     }
 
     private static String toRoman(int val) {
         int[] ints = {1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1};
         String[] nums = {"M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"};
-        StringBuffer sb = new StringBuffer();
+        StringBuilder sb = new StringBuilder();
         for (int i = 0; i < ints.length; i++) {
-            int count = (int) (val / ints[i]);
-            for (int j = 0; j < count; j++) {
-                sb.append(nums[i]);
-            }
+            int count = val / ints[i];
+            sb.append(nums[i].repeat(Math.max(0, count)));
             val -= ints[i] * count;
         }
         return sb.toString();

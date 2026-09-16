@@ -1,14 +1,8 @@
 package org.xhtmlrenderer.css.style.derived;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
-import java.util.Locale;
-
+import org.jspecify.annotations.Nullable;
 import org.w3c.dom.css.CSSPrimitiveValue;
 import org.xhtmlrenderer.css.constants.CSSName;
-import org.xhtmlrenderer.css.constants.Idents;
 import org.xhtmlrenderer.css.parser.FSColor;
 import org.xhtmlrenderer.css.parser.FSFunction;
 import org.xhtmlrenderer.css.parser.FSRGBColor;
@@ -19,27 +13,36 @@ import org.xhtmlrenderer.css.style.CalculatedStyle;
 import org.xhtmlrenderer.css.style.CssContext;
 import org.xhtmlrenderer.util.GeneralUtil;
 
-public class FSLinearGradient
-{
-    private int x1, y1, x2, y2;
-	private final List<StopValue> stopPoints = new ArrayList<StopValue>(2);
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.regex.Pattern;
 
-    public static class StopValue implements Comparable<StopValue>
-    {
+import static java.util.Locale.ROOT;
+
+public class FSLinearGradient {
+    private int x1 = 0;
+    private int y1 = 0;
+    private int x2 = 0;
+    private int y2 = 0;
+	private final List<StopValue> stopPoints = new ArrayList<>(2);
+
+    public static final class StopValue implements Comparable<StopValue> {
         private final FSColor color;
         private final short lengthType;
+        @Nullable
         private final Float length;
+        @Nullable
         private Float dotsValue;
 
-        private StopValue(FSColor color, Float value, short lengthType)
-        {
+        private StopValue(FSColor color, Float value, short lengthType) {
             this.color = color;
             this.length = value;
             this.lengthType = lengthType;
         }
 
-        private StopValue(final FSColor color)
-        {
+        private StopValue(final FSColor color) {
             this.color = color;
             this.length = null;
             this.lengthType = 0;
@@ -50,21 +53,20 @@ public class FSLinearGradient
             return this.color;
         }
 
-        public float getLength()
-        {
+        @Nullable
+        public Float getLength() {
             return this.dotsValue;
         }
 
         @Override
         public String toString()
         {
-            return "[" + this.color.toString() + "](" + this.dotsValue + ")";
+            return "[" + this.color + "](" + this.dotsValue + ")";
         }
 
         @Override
-        public int compareTo(final StopValue arg0)
-        {
-            if (this.dotsValue == arg0.dotsValue)
+        public int compareTo(final StopValue arg0) {
+            if (Objects.equals(this.dotsValue, arg0.dotsValue))
                 return 0;
             if (this.dotsValue < arg0.dotsValue)
                 return -1;
@@ -73,26 +75,22 @@ public class FSLinearGradient
         }
     }
 
-	public List<StopValue> getStopPoints()
-	{
-		return stopPoints;
-	}
-	
-	private float deg2rad(float deg)
-	{
-		return (float) Math.toRadians(deg);
-	}
-	
-	private float rad2deg(float rad)
-	{
-		return (float) Math.toDegrees(rad);
-	}
-	
+    public List<StopValue> getStopPoints() {
+        return stopPoints;
+    }
+
+    private float deg2rad(float deg) {
+        return (float) Math.toRadians(deg);
+    }
+
+    private float rad2deg(float rad) {
+        return (float) Math.toDegrees(rad);
+    }
+
 	// Compute the endpoints so that a gradient of the given angle
 	// covers a box of the given size.
 	// From: https://github.com/WebKit/webkit/blob/master/Source/WebCore/css/CSSGradientValue.cpp
-	private void endPointsFromAngle(float angleDeg, int w, int h)
-	{
+	private void endPointsFromAngle(float angleDeg, int w, int h) {
 	    angleDeg = angleDeg % 360;
 	    if (angleDeg < 0)
 	        angleDeg += 360;
@@ -141,31 +139,24 @@ public class FSLinearGradient
 	    // and a line perpendicular to it that intersects the corner.
 	    float perpendicularSlope = -1 / slope;
 
-	    // Compute start corner relative to center, in Cartesian space (+y = up).
-	    float halfHeight = h / 2;
-	    float halfWidth = w / 2;
-	    float xEnd, yEnd;
+        // Compute start corner relative to center, in Cartesian space (+y = up).
+        float halfHeight = h / 2.0f;
+        float halfWidth = w / 2.0f;
+        float xEnd, yEnd;
 
-	    if (angleDeg < 90)
-	    {
-	    	xEnd = halfWidth;
-	    	yEnd = halfHeight;
-	    }
-	    else if (angleDeg < 180)
-	    {
-	    	xEnd = halfWidth;
-	    	yEnd = -halfHeight;
-	    }
-	    else if (angleDeg < 270)
-	    {
-	    	xEnd = -halfWidth;
-	    	yEnd = -halfHeight;
-	    }
-	    else
-	    {
-	    	xEnd = -halfWidth;
-	    	yEnd = halfHeight;
-	    }
+        if (angleDeg < 90) {
+            xEnd = halfWidth;
+            yEnd = halfHeight;
+        } else if (angleDeg < 180) {
+            xEnd = halfWidth;
+            yEnd = -halfHeight;
+        } else if (angleDeg < 270) {
+            xEnd = -halfWidth;
+            yEnd = -halfHeight;
+        } else {
+            xEnd = -halfWidth;
+            yEnd = halfHeight;
+        }
 
 	    // Compute c (of y = mx + c) using the corner point.
 	    float c = yEnd - perpendicularSlope * xEnd;
@@ -182,8 +173,7 @@ public class FSLinearGradient
 	    y1 = (int) (halfHeight + endY);
 	}
 
-	private void constructZero()
-	{
+	private void constructZero() {
 		//BuilderUtil.cssNoThrowError(LangId.FUNCTION_GENERAL, "linear-gradient");
 
 		// Just return a 1px wide (nearly) transparent gradient.
@@ -197,159 +187,150 @@ public class FSLinearGradient
 		stopPoints.add(new StopValue(new FSRGBColor(0, 0, 0, 0)));
 		stopPoints.add(new StopValue(new FSRGBColor(0, 0, 0, 0.0001f)));
 
-		stopPoints.get(0).dotsValue = 0f;
-		stopPoints.get(1).dotsValue = 1f;
-		return;
-	}
+		stopPoints.get(0).dotsValue = 0.0f;
+		stopPoints.get(1).dotsValue = 1.0f;
+    }
 
-    public FSLinearGradient(final FSFunction func, final CalculatedStyle style, final int width, final int height, final CssContext ctx)
-    {
+    public static boolean looksLikeALength(String val) {
+        String RCSS_NUMBER = "(-)?((\\d){1,10}((\\.)(\\d){1,10})?)";
+        String RCSS_LENGTH = "((0$)|((" + RCSS_NUMBER + ")+" + "((em)|(ex)|(px)|(cm)|(mm)|(in)|(pt)|(pc)|(%))))";
+        var CSS_LENGTH_PATTERN = Pattern.compile(RCSS_LENGTH);
+        return CSS_LENGTH_PATTERN.matcher(val).matches();
+    }
+
+
+    public static boolean looksLikeABGPosition(String val) {
+        var BACKGROUND_POSITIONS_IDENTS = new ArrayList<String>();
+        BACKGROUND_POSITIONS_IDENTS.add("top");
+        BACKGROUND_POSITIONS_IDENTS.add("center");
+        BACKGROUND_POSITIONS_IDENTS.add("bottom");
+        BACKGROUND_POSITIONS_IDENTS.add("right");
+        BACKGROUND_POSITIONS_IDENTS.add("left");
+        return BACKGROUND_POSITIONS_IDENTS.contains(val) || looksLikeALength(val);
+    }
+
+    public FSLinearGradient(final FSFunction func, final CalculatedStyle style, final int width, final int height, final CssContext ctx) {
         final List<PropertyValue> params = func.getParameters();
         int i = 1;
 
-        if (params.isEmpty())
-        {
+        if (params.isEmpty()) {
             constructZero();
             return;
         }
 
-        if (GeneralUtil.ciEquals(params.get(0).getStringValue(), "to"))
-        {
-            // The to keyword is followed by one or two position
+        if (GeneralUtil.ciEquals(params.get(0).getStringValue(), "to")) {
+            // The "to" keyword is followed by one or two position
             // idents (in any order).
             // linear-gradient( to left top, blue, red);
             // linear-gradient( to top right, blue, red);
-            for ( ; i < params.size(); i++)
-            {
-                if (params.get(i).getStringValue() == null || !Idents.looksLikeABGPosition(params.get(i).getStringValue()))
+            for ( ; i < params.size(); i++) {
+                if (params.get(i).getStringValue() == null || !looksLikeABGPosition(params.get(i).getStringValue()))
                     break;
             }
 
             List<String> positions = Collections.emptyList();
 
-            if (i == 2)
-            {
-                positions = Collections.singletonList(params.get(1).getStringValue().toLowerCase(Locale.US));
+            if (i == 2) {
+                positions = List.of(params.get(1).getStringValue().toLowerCase(ROOT));
             }
             else if (i == 3)
             {
-                positions = Arrays.asList(
-                        params.get(1).getStringValue().toLowerCase(Locale.US),
-                        params.get(2).getStringValue().toLowerCase(Locale.US));
+                positions = List.of(
+                        params.get(1).getStringValue().toLowerCase(ROOT),
+                        params.get(2).getStringValue().toLowerCase(ROOT));
             }
 
-            if (positions.contains("top") && positions.contains("left"))
-            {
+            if (positions.contains("top") && positions.contains("left")) {
                 x1 = width;
                 y1 = height;
 
                 x2 = 0;
                 y2 = 0;
             }
-            else if (positions.contains("top") && positions.contains("right"))
-            {
+            else if (positions.contains("top") && positions.contains("right")) {
                 x1 = 0;
                 y1 = height;
 
                 x2 = width;
                 y2 = 0;
             }
-            else if (positions.contains("bottom") && positions.contains("left"))
-            {
+            else if (positions.contains("bottom") && positions.contains("left")) {
                 x1 = width;
                 y1 = 0;
 
                 x2 = 0;
                 y2 = height;
             }
-            else if (positions.contains("bottom") && positions.contains("right"))
-            {
+            else if (positions.contains("bottom") && positions.contains("right")) {
                 x1 = 0;
                 y1 = 0;
 
                 x2 = width;
                 y2 = height;
             }
-            else if (positions.contains("bottom"))
-            {
+            else if (positions.contains("bottom")) {
                 x1 = 0;
                 y1 = 0;
 
                 x2 = 0;
                 y2 = height;
             }
-            else if (positions.contains("top"))
-            {
+            else if (positions.contains("top")) {
                 x1 = 0;
                 y1 = height;
 
                 x2 = 0;
                 y2 = 0;
             }
-            else if (positions.contains("left"))
-            {
+            else if (positions.contains("left")) {
                 x1 = width;
                 y1 = 0;
 
                 x2 = 0;
                 y2 = 0;
             }
-            else if (positions.contains("right"))
-            {
+            else if (positions.contains("right")) {
                 x1 = 0;
                 y1 = 0;
 
                 x2 = width;
                 y2 = 0;
             }
-            else
-            {
+            else {
                 constructZero();
                 return;
             }
         }
-        else if (params.get(0).getPrimitiveType() == CSSPrimitiveValue.CSS_DEG)
-        {
+        else if (params.get(0).getPrimitiveType() == CSSPrimitiveValue.CSS_DEG) {
             // linear-gradient(45deg, ...)
             endPointsFromAngle(params.get(0).getFloatValue(), width, height);
         }
-        else if (params.get(0).getPrimitiveType() == CSSPrimitiveValue.CSS_RAD)
-        {
+        else if (params.get(0).getPrimitiveType() == CSSPrimitiveValue.CSS_RAD) {
             // linear-gradient(2rad, ...)
             endPointsFromAngle(rad2deg(params.get(0).getFloatValue()), width, height);
         }
-        else
-        {
+        else {
             // linear-gradient function must begin with the word 'to' or an angle.
             constructZero();
             return;
         }
 
-        if (params.size() - i < 2)
-        {
+        if (params.size() - i < 2) {
             // Less than two color stops provided.
             constructZero();
             return;
         }
 
 
-        for (; i < params.size(); i++)
-        {
+        for (; i < params.size(); i++) {
             // Each stop point can have a color and optionally a length.
             final PropertyValue value = params.get(i);
-            FSRGBColor color = null;
+            FSRGBColor color = switch (value.getPrimitiveType()) {
+                case PropertyValue.CSS_IDENT -> Conversions.getColor(value.getStringValue());
+                default -> (FSRGBColor) value.getFSColor();
+            };
 
-            if (value.getPrimitiveType() == PropertyValue.CSS_IDENT)
-            {
-                color = Conversions.getColor(value.getStringValue());
-            }
-            else
-            {
-                color = (FSRGBColor) value.getFSColor();
-            }
-
-            if (color == null)
-            {
+            if (color == null) {
                 // Invalid color.
                 constructZero();
                 return;
@@ -357,58 +338,49 @@ public class FSLinearGradient
 
             if (i + 1 < params.size() &&
                     (BuilderUtil.isLength(params.get(i + 1)) ||
-                            params.get(i + 1).getPrimitiveType() == PropertyValue.CSS_PERCENTAGE))
-            {
+                            params.get(i + 1).getPrimitiveType() == PropertyValue.CSS_PERCENTAGE)) {
                 final PropertyValue val2 = params.get(i + 1);
                 stopPoints.add(new StopValue(color, val2.getFloatValue(), val2.getPrimitiveType()));
                 i++;
             }
-            else
-            {
+            else {
                 stopPoints.add(new StopValue(color));
             }
         }
 
         // Normalize lengths into dots values.
-        for (int m = 0; m < stopPoints.size(); m++)
-        {
+        for (int m = 0; m < stopPoints.size(); m++) {
             final StopValue pt = stopPoints.get(m);
-            if (pt.length != null)
-            {
+            if (pt.length != null) {
                 pt.dotsValue =
                         LengthValue.calcFloatProportionalValue(style, CSSName.BACKGROUND_IMAGE, "", pt.length, pt.lengthType, width, ctx);
             }
-            else if (m == 0)
-            {
+            else if (m == 0) {
                 // First value is zero.
-                pt.dotsValue = 0f;
+                pt.dotsValue = 0.0f;
             }
-            else if (m == stopPoints.size() - 1)
-            {
+            else if (m == stopPoints.size() - 1) {
                 // Last value is 100%.
                 pt.dotsValue =
-                        LengthValue.calcFloatProportionalValue(style, CSSName.BACKGROUND_IMAGE, "100%", 100f, PropertyValue.CSS_PERCENTAGE, width, ctx);
+                        LengthValue.calcFloatProportionalValue(style, CSSName.BACKGROUND_IMAGE, "100%", 100.0f, PropertyValue.CSS_PERCENTAGE, width, ctx);
             }
         }
 
-        float lastValue = 0f;
-        float nextValue = 100f;
-        float increment = 0f;
+        float lastValue = 0.0f;
+        float nextValue = 100.0f;
+        float increment = 0.0f;
 
         // TODO: Confirm below is correct, no divide by zero and
         // no endless loop.
 
         // Now normalize those stop points without a length.
-        for (int j = 1; j < stopPoints.size(); j++)
-        {
+        for (int j = 1; j < stopPoints.size(); j++) {
             if (j + 1 < stopPoints.size() &&
                     stopPoints.get(j).dotsValue == null &&
-                    increment == 0f)
-            {
+                    increment == 0.0f) {
                 int k = j + 1;
 
-                for (; k < stopPoints.size(); k++)
-                {
+                for (; k < stopPoints.size(); k++) {
                     if (stopPoints.get(k).dotsValue != null)
                     {
                         nextValue = stopPoints.get(k).dotsValue;
@@ -421,25 +393,20 @@ public class FSLinearGradient
                 increment = (nextValue - lastValue) / k;
             }
 
-            if (stopPoints.get(j).dotsValue != null)
-            {
+            if (stopPoints.get(j).dotsValue != null) {
                 increment = 0;
-                lastValue = stopPoints.get(j).dotsValue;
             }
-            else
-            {
+            else {
                 stopPoints.get(j).dotsValue = lastValue + increment;
-                lastValue = stopPoints.get(j).dotsValue;
             }
+            lastValue = stopPoints.get(j).dotsValue;
         }
 
         Collections.sort(stopPoints);
 
-        for (int b = 0; b < stopPoints.size() - 1; b++)
-        {
+        for (int b = 0; b < stopPoints.size() - 1; b++) {
             if (stopPoints.get(b).dotsValue.equals(
-                    stopPoints.get(b + 1).dotsValue))
-            {
+                    stopPoints.get(b + 1).dotsValue)) {
                 // Duplicate lengths.
                 constructZero();
                 return;
@@ -449,30 +416,25 @@ public class FSLinearGradient
 
 	// These function get the x, y of the starting and ending points of the gradient.
 	// They assume a start at zero, so should be offset when used.
-	
-	public int getStartX()
-	{
+
+	public int getStartX() {
 		return x1;
 	}
 
-	public int getEndX()
-	{
+	public int getEndX() {
 		return x2;
 	}
-	
-	public int getStartY()
-	{
+
+	public int getStartY() {
 		return y1;
 	}
-	
-	public int getEndY()
-	{
+
+	public int getEndY() {
 		return y2;
 	}
-	
+
 	@Override
-	public String toString() 
-	{
-		return "[" + x1 + ", " + y1 + "] to [" + x2 + ", " + y2 + "](" + stopPoints.toString() + ")";
+	public String toString() {
+		return "[%d, %d] to [%d, %d](%s)".formatted(x1, y1, x2, y2, stopPoints);
 	}
 }

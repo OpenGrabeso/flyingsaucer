@@ -7,7 +7,8 @@
   <parent>
     <groupId>org.xhtmlrenderer</groupId>
     <artifactId>flying-saucer-parent</artifactId>
-    <version>9.2.0-opengrabeso</version>
+    <version>10.6.0-opengrabeso-SNAPSHOT</version>
+    <relativePath>../pom.xml</relativePath>
   </parent>
 
   <artifactId>flying-saucer-swt</artifactId>
@@ -16,6 +17,28 @@
 
   <name>Flying Saucer SWT Support</name>
   <description>Flying Saucer is a CSS 2.1 renderer written in Java.  This artifact supports SWT output.</description>
+
+  <url>${project.parent.url}</url>
+
+  <scm>
+    <connection>${project.parent.scm.connection}</connection>
+    <developerConnection>${project.parent.scm.developerConnection}</developerConnection>
+    <url>${project.parent.scm.url}</url>
+    <tag>${project.parent.scm.tag}</tag>
+  </scm>
+
+  <developers>
+    <developer>
+      <id>pdoubleya</id>
+      <name>Patrick Wright</name>
+      <email>pdoubleya@gmail.com</email>
+    </developer>
+    <developer>
+      <id>peter.brant</id>
+      <name>Peter Brant</name>
+      <email>peter.brant@gmail.com</email>
+    </developer>
+  </developers>
 
   <licenses>
     <license>
@@ -43,12 +66,9 @@
       </activation>
       <dependencies>
         <dependency>
-          <groupId>org.eclipse</groupId>
-          <artifactId>swt</artifactId>
-          <version>3.6</version>
-          <type>jar</type>
-          <scope>system</scope>
-          <systemPath>${basedir}/lib/swt/swt-3.6-win32.jar</systemPath>
+          <groupId>org.eclipse.platform</groupId>
+          <artifactId>org.eclipse.swt.win32.win32.x86_64</artifactId>
+          <version>${swt.version}</version>
           <optional>true</optional>
         </dependency>
       </dependencies>
@@ -63,12 +83,9 @@
       </activation>
       <dependencies>
         <dependency>
-          <groupId>org.eclipse</groupId>
-          <artifactId>swt</artifactId>
-          <version>3.6</version>
-          <type>jar</type>
-          <scope>system</scope>
-          <systemPath>${basedir}/lib/swt/swt-3.6-osx.jar</systemPath>
+          <groupId>org.eclipse.platform</groupId>
+          <artifactId>org.eclipse.swt.cocoa.macosx.x86_64</artifactId>
+          <version>${swt.version}</version>
           <optional>true</optional>
         </dependency>
       </dependencies>
@@ -82,12 +99,9 @@
       </activation>
       <dependencies>
         <dependency>
-          <groupId>org.eclipse</groupId>
-          <artifactId>swt</artifactId>
-          <version>3.6</version>
-          <type>jar</type>
-          <scope>system</scope>
-          <systemPath>${basedir}/lib/swt/swt-3.6-linux.jar</systemPath>
+          <groupId>org.eclipse.platform</groupId>
+          <artifactId>org.eclipse.swt.gtk.linux.x86_64</artifactId>
+          <version>${swt.version}</version>
           <optional>true</optional>
         </dependency>
       </dependencies>
@@ -98,7 +112,7 @@
     <resources>
       <resource>
         <directory>../</directory>
-        <targetPath>${project.build.outputDirectory}/META-INF</targetPath>
+        <targetPath>META-INF</targetPath>
         <includes>
           <include>LICENSE*</include>
         </includes>
@@ -109,7 +123,7 @@
         <artifactId>maven-jar-plugin</artifactId>
         <configuration>
           <archive>
-            <manifestFile>${project.build.outputDirectory}/META-INF/MANIFEST.MF</manifestFile>
+            <manifestFile>target/classes/META-INF/MANIFEST.MF</manifestFile>
           </archive>
         </configuration>
       </plugin>
@@ -128,6 +142,7 @@
         <configuration>
           <instructions>
             <Bundle-SymbolicName>org.xhtmlrenderer.flying.saucer.swt</Bundle-SymbolicName>
+            <Automatic-Module-Name>flying.saucer.swt</Automatic-Module-Name>
             <Bundle-Version>${project.version}</Bundle-Version>
             <!-- Dependency resolution seems not to work properly with default
               behavior of importing the exported packages. -->

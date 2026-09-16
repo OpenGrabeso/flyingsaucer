@@ -20,6 +20,7 @@
 
 package org.xhtmlrenderer.css.style;
 
+import org.jspecify.annotations.Nullable;
 import org.xhtmlrenderer.css.constants.CSSName;
 import org.xhtmlrenderer.css.constants.IdentValue;
 import org.xhtmlrenderer.css.parser.FSColor;
@@ -36,7 +37,7 @@ import org.xhtmlrenderer.css.parser.FSColor;
  * make meaningless calls like asColor(CSSName.HEIGHT). DerivedValue
  * and IdentValue, the two implementations of this interface, just
  * throw a RuntimeException if they can't handle the call.
- * 
+ *
  * <b>NOTE:</b> When resolving proportional property values, implementations of this
  * interface must be prepared to handle calls with different base values.
  */
@@ -44,6 +45,8 @@ public interface FSDerivedValue {
     boolean isDeclaredInherit();
 
     float asFloat();
+
+    @Nullable
     FSColor asColor();
 
     float getFloatProportionalTo(

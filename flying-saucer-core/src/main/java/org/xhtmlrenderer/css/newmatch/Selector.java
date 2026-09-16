@@ -19,13 +19,20 @@
  */
 package org.xhtmlrenderer.css.newmatch;
 
+import com.google.errorprone.annotations.CheckReturnValue;
+import org.jspecify.annotations.Nullable;
+import org.w3c.dom.Node;
 import org.xhtmlrenderer.css.extend.AttributeResolver;
 import org.xhtmlrenderer.css.extend.TreeResolver;
 import org.xhtmlrenderer.css.parser.Token;
 import org.xhtmlrenderer.css.sheet.Ruleset;
 import org.xhtmlrenderer.util.XRLog;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.logging.Level;
+
+import static org.xhtmlrenderer.css.newmatch.Selector.Axis.DESCENDANT_AXIS;
 
 
 /**
@@ -35,15 +42,22 @@ import java.util.logging.Level;
  * @author Torbjoern Gannholm
  */
 public class Selector {
-    private Ruleset _parent;
-    private Selector chainedSelector = null;
-    private Selector siblingSelector = null;
+    public record HasRelativeSelector(List<Axis> axes, List<Selector> selectors) {
+        public HasRelativeSelector {
+            if (axes == null || selectors == null || axes.isEmpty() || selectors.isEmpty() || axes.size() != selectors.size()) {
+                throw new IllegalArgumentException("Axes/selectors must be non-empty and same size");
+            }
+        }
+    }
 
-    private int _axis;
+    private final Ruleset _parent;
+    private Selector chainedSelector;
+    private Selector siblingSelector;
+    private Axis _axis = DESCENDANT_AXIS;
     private String _name;
     private String _text;
     private String _namespaceURI;
-    private int _pc = 0;
+    private int _pc;
     private String _pe;
 
     //specificity - correct values are gotten from the last Selector in the chain
@@ -53,24 +67,23 @@ public class Selector {
 
     private int _pos;//to distinguish between selectors of same specificity
 
-    private java.util.List conditions;
+    private List<Condition> conditions;
 
-    public final static int DESCENDANT_AXIS = 0;
-    public final static int CHILD_AXIS = 1;
-    public final static int IMMEDIATE_SIBLING_AXIS = 2;
+    public enum Axis {DESCENDANT_AXIS, CHILD_AXIS, IMMEDIATE_SIBLING_AXIS}
 
-    public final static int VISITED_PSEUDOCLASS = 2;
-    public final static int HOVER_PSEUDOCLASS = 4;
-    public final static int ACTIVE_PSEUDOCLASS = 8;
-    public final static int FOCUS_PSEUDOCLASS = 16;
+    public static final int VISITED_PSEUDOCLASS = 2;
+    public static final int HOVER_PSEUDOCLASS = 4;
+    public static final int ACTIVE_PSEUDOCLASS = 8;
+    public static final int FOCUS_PSEUDOCLASS = 16;
 
     /**
      * Give each a unique ID to be able to create a key to internalize Matcher.Mappers
      */
-    private int selectorID;
-    private static int selectorCount = 0;
+    private final int selectorID;
+    private static int selectorCount;
 
-    public Selector() {
+    public Selector(Ruleset ruleset) {
+        _parent = ruleset;
         selectorID = selectorCount++;
     }
 
@@ -78,9 +91,9 @@ public class Selector {
      * Check if the given Element matches this selector. Note: the parser should
      * give all class
      */
-    public boolean matches(Object e, AttributeResolver attRes, TreeResolver treeRes) {
+    public boolean matches(Node e, AttributeResolver attRes, TreeResolver treeRes) {
         if (siblingSelector != null) {
-            Object sib = siblingSelector.getAppropriateSibling(e, treeRes);
+            Node sib = siblingSelector.getAppropriateSibling(e, treeRes);
             if (sib == null) {
                 return false;
             }
@@ -91,9 +104,8 @@ public class Selector {
         if (_name == null || treeRes.matchesElement(e, _namespaceURI, _name)) {
             if (conditions != null) {
                 // all conditions need to be true
-                for (java.util.Iterator i = conditions.iterator(); i.hasNext();) {
-                    Condition c = (Condition) i.next();
-                    if (!c.matches(e, attRes, treeRes)) {
+                for (Condition condition : conditions) {
+                    if (!condition.matches(e, attRes, treeRes)) {
                         return false;
                     }
                 }
@@ -107,9 +119,9 @@ public class Selector {
      * Check if the given Element matches this selector's dynamic properties.
      * Note: the parser should give all class
      */
-    public boolean matchesDynamic(Object e, AttributeResolver attRes, TreeResolver treeRes) {
+    public boolean matchesDynamic(Node e, AttributeResolver attRes, TreeResolver treeRes) {
         if (siblingSelector != null) {
-            Object sib = siblingSelector.getAppropriateSibling(e, treeRes);
+            Node sib = siblingSelector.getAppropriateSibling(e, treeRes);
             if (sib == null) {
                 return false;
             }
@@ -133,9 +145,7 @@ public class Selector {
             }
         }
         if (isPseudoClass(FOCUS_PSEUDOCLASS)) {
-            if (attRes == null || !attRes.isFocus(e)) {
-                return false;
-            }
+            return attRes != null && attRes.isFocus(e);
         }
         return true;
     }
@@ -162,7 +172,7 @@ public class Selector {
         _specificityC++;
         addCondition(Condition.createFirstChildCondition());
     }
-    
+
     /**
      * the CSS condition that element has pseudo-class :last-child
      */
@@ -186,7 +196,7 @@ public class Selector {
         _specificityC++;
         addCondition(Condition.createEvenChildCondition());
     }
-    
+
     /**
      * the CSS condition that element has pseudo-class :odd
      */
@@ -201,6 +211,13 @@ public class Selector {
     public void addLangCondition(String lang) {
         _specificityC++;
         addCondition(Condition.createLangCondition(lang));
+    }
+
+    public void addHasCondition(List<HasRelativeSelector> relativeSelectors, int specificityB, int specificityC, int specificityD) {
+        _specificityB += specificityB;
+        _specificityC += specificityC;
+        _specificityD += specificityD;
+        addCondition(Condition.createHasCondition(relativeSelectors));
     }
 
     /**
@@ -235,7 +252,7 @@ public class Selector {
         _specificityC++;
         addCondition(Condition.createAttributeEqualsCondition(namespaceURI, name, value));
     }
-    
+
     /**
      * the CSS condition [attribute^=value]
      */
@@ -243,7 +260,7 @@ public class Selector {
         _specificityC++;
         addCondition(Condition.createAttributePrefixCondition(namespaceURI, name, value));
     }
-    
+
     /**
      * the CSS condition [attribute$=value]
      */
@@ -251,7 +268,7 @@ public class Selector {
         _specificityC++;
         addCondition(Condition.createAttributeSuffixCondition(namespaceURI, name, value));
     }
-    
+
     /**
      * the CSS condition [attribute*=value]
      */
@@ -277,7 +294,7 @@ public class Selector {
     }
 
     /**
-     * set which pseudoclasses must apply for this selector
+     * set which pseudo-classes must apply for this selector
      *
      * @param pc the values from AttributeResolver should be used. Once set
      *           they cannot be unset. Note that the pseudo-classes should be set one
@@ -311,13 +328,13 @@ public class Selector {
     }
 
     /**
-     * query if a pseudoclass must apply for this selector
+     * query if a pseudo-class must apply for this selector
      *
      * @param pc the values from AttributeResolver should be used.
      * @return The pseudoClass value
      */
     public boolean isPseudoClass(int pc) {
-        return ((_pc & pc) != 0);
+        return (_pc & pc) != 0;
     }
 
     /**
@@ -326,7 +343,7 @@ public class Selector {
      * @return The pseudoElement value
      */
     public String getPseudoElement() {
-    	return _pe;
+        return _pe;
     }
 
     /**
@@ -353,7 +370,8 @@ public class Selector {
      *
      * @return The axis value
      */
-    public int getAxis() {
+    @CheckReturnValue
+    public Axis getAxis() {
         return _axis;
     }
 
@@ -401,20 +419,18 @@ public class Selector {
     /**
      * Gets the appropriateSibling attribute of the Selector object
      *
-     * @param e       PARAM
-     * @param treeRes
      * @return The appropriateSibling value
      */
-    Object getAppropriateSibling(Object e, TreeResolver treeRes) {
-        Object sibling = null;
-        switch (_axis) {
-            case IMMEDIATE_SIBLING_AXIS:
-                sibling = treeRes.getPreviousSiblingElement(e);
-                break;
-            default:
+    @Nullable
+    @CheckReturnValue
+    Node getAppropriateSibling(Node e, TreeResolver treeRes) {
+        return switch (_axis) {
+            case IMMEDIATE_SIBLING_AXIS -> treeRes.getPreviousSiblingElement(e);
+            case DESCENDANT_AXIS, CHILD_AXIS -> {
                 XRLog.exception("Bad sibling axis");
-        }
-        return sibling;
+                yield null;
+            }
+        };
     }
 
     /**
@@ -424,7 +440,7 @@ public class Selector {
      */
     private void addCondition(Condition c) {
         if (conditions == null) {
-            conditions = new java.util.ArrayList();
+            conditions = new ArrayList<>();
         }
         if (_pe != null) {
             conditions.add(Condition.createUnsupportedCondition());
@@ -433,29 +449,20 @@ public class Selector {
         conditions.add(c);
     }
 
-    /**
-     * Gets the elementStylingOrder attribute of the Selector class
-     *
-     * @return The elementStylingOrder value
-     */
-    static String getElementStylingOrder() {
-        return "1" + "000" + "000" + "000" + "00000";
-    }
-
     public int getSelectorID() {
         return selectorID;
     }
-    
+
     public void setName(String name) {
         _name = name;
         _text = name;
         _specificityD++;
     }
-    
+
     public String getSelectorText() {
-    	return _text + (chainedSelector != null ? (" "+chainedSelector.getSelectorText()) : "");
+        return _text + (chainedSelector != null ? " " + chainedSelector.getSelectorText() : "");
     }
-    
+
     public void setPos(int pos) {
         _pos = pos;
         if (siblingSelector != null) {
@@ -465,37 +472,38 @@ public class Selector {
             chainedSelector.setPos(pos);
         }
     }
-    
-    public void setParent(Ruleset ruleset) {
-        _parent = ruleset;
-    }
-    
-    public void setAxis(int axis) {
+
+    public void setAxis(Axis axis) {
         _axis = axis;
     }
-    
+
     public void setSpecificityB(int b) {
         _specificityB = b;
     }
-    
+
     public void setSpecificityC(int c) {
         _specificityC = c;
     }
-    
+
     public void setSpecificityD(int d) {
         _specificityD = d;
     }
-    
+
     public void setChainedSelector(Selector selector) {
         chainedSelector = selector;
     }
-    
+
     public void setSiblingSelector(Selector selector) {
         siblingSelector = selector;
     }
-    
+
     public void setNamespaceURI(String namespaceURI) {
         _namespaceURI = namespaceURI;
+    }
+
+    @Override
+    public String toString() {
+        return "%s{%s}".formatted(getClass().getSimpleName(), _name);
     }
 }
 

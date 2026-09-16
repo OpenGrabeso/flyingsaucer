@@ -38,8 +38,14 @@
 Wiki</a></li>
 </ul>
 </li>
-<li id="newsfeed"><b><a href="http://xhtmlrenderer.dev.java.net/servlets/ProjectNewsRSS" border="0">News Feed<img src="https://java-net.dev.java.net/branding/images/xml.gif" border="0"></a></b>
-</li>
+    <li id="newsfeed">
+        <b>
+            <a href="http://xhtmlrenderer.dev.java.net/servlets/ProjectNewsRSS">
+                News Feed
+                <img src="https://java-net.dev.java.net/branding/images/xml.gif" border="0" alt="News logo">
+            </a>
+        </b>
+    </li>
 </ul>
 
 <h1>Developer's Guide to Flying Saucer</h1>
@@ -59,11 +65,11 @@ Then you should probably make a <code>NamespaceHandler</code> (see below) to tur
 Alternatively, the document could first be converted to good css-styled xhtml.
 </p>
 </div>
-  
+
 <div>
 <h2><a name="handling_documents"></a>Handling different document types - <code>NamespaceHandler</code></h2>
 <p>  The Flying Saucer xhtmlrenderer in its basic form just renders xml styled with css.
-The stylesheet is obtained from an &lt;?xml-stylesheet?&gt; processing-instruction.
+The stylesheet is obtained from a &lt;?xml-stylesheet?&gt; processing-instruction.
 There is no inherent knowledge of the document type, other than what is known about xml as such.
 </p>
 <p>Knowledge about a document type is provided through the NamespaceHandler interface.
@@ -90,7 +96,7 @@ like, for example, make a XUL implementation on top of Flying Saucer.
 
 <h2><a name="scrolling"></a>Using the FSScrollPane</h2>
 
-<p>Since an XHTMLPanel is a JComponent you can put it inside of a JScrollPane to implement scrolling. It behaves just as a JTable or JList would.  However, Flying Saucer provides the FSScrollPane to implement more intelligent scrolling such as moving down a line when you press the down arrow key and moving down by
+<p>Since an XHTMLPanel is a JComponent you can put it inside a JScrollPane to implement scrolling. It behaves just as a JTable or JList would.  However, Flying Saucer provides the FSScrollPane to implement more intelligent scrolling such as moving down a line when you press the down arrow key and moving down by
 a whole page when you hit the page down key.  For more information see the javadocs for FSScrollPane.
 </p>
 

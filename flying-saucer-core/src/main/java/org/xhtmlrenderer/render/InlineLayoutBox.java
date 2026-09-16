@@ -20,19 +20,13 @@
  */
 package org.xhtmlrenderer.render;
 
-import java.awt.Dimension;
-import java.awt.Rectangle;
-import java.awt.Shape;
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Iterator;
-import java.util.List;
-
+import com.google.errorprone.annotations.CheckReturnValue;
+import org.jspecify.annotations.Nullable;
 import org.w3c.dom.Element;
 import org.xhtmlrenderer.css.constants.IdentValue;
 import org.xhtmlrenderer.css.parser.FSRGBColor;
 import org.xhtmlrenderer.css.style.CalculatedStyle;
+import org.xhtmlrenderer.css.style.CalculatedStyle.Edge;
 import org.xhtmlrenderer.css.style.CssContext;
 import org.xhtmlrenderer.css.style.derived.BorderPropertySet;
 import org.xhtmlrenderer.css.style.derived.RectPropertySet;
@@ -43,68 +37,71 @@ import org.xhtmlrenderer.layout.Layer;
 import org.xhtmlrenderer.layout.LayoutContext;
 import org.xhtmlrenderer.layout.PaintingInfo;
 
+import java.awt.*;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+import static java.util.Collections.unmodifiableList;
+import static java.util.Objects.requireNonNull;
+
 /**
- * A {@link Box} which contains the portion of an inline element layed out on a
+ * A {@link Box} which contains the portion of an inline element laid out on a
  * single line.  It may contain content from several {@link InlineBox} objects
- * if the original inline element was interrupted by nested content.  
- * Unlike other boxes, its children may be either <code>Box</code> objects
- * (for example, a box with <code>display: inline-block</code>) or 
- * <code>InlineText</code> objects.  For this reason, it's children are not
- * stored in the <code>children</code> property, but instead stored in the 
- * <code>inlineChildren</code> property.  
+ * if the original inline element was interrupted by nested content.
+ * Unlike other boxes, its children may be either {@code Box} objects
+ * (for example, a box with {@code display: inline-block}) or
+ * {@code InlineText} objects.  For this reason, it's children are not
+ * stored in the {@code children} property, but instead stored in the
+ * {@code inlineChildren} property.
  */
-public class InlineLayoutBox extends Box implements InlinePaintable {
+public final class InlineLayoutBox extends Box implements InlinePaintable, InlineChild {
     private int _baseline;
-    
+
     private boolean _startsHere;
     private boolean _endsHere;
-    
-    private List _inlineChildren;
-    
+
+    private final List<InlineChild> _inlineChildren = new ArrayList<>(1);
+
     private boolean _pending;
-    
+
     private int _inlineWidth;
-    
-    private List _textDecorations;
-    
-    private int _containingBlockWidth;
-    
-    public InlineLayoutBox(LayoutContext c, Element elem, CalculatedStyle style, int cbWidth) {
-        this();
-        setElement(elem);
-        setStyle(style);
-        setContainingBlockWidth(cbWidth);
+
+    @Nullable
+    private List<TextDecoration> _textDecorations;
+
+    private final int _containingBlockWidth;
+
+    private InlineLayoutBox(@Nullable Element elem, @Nullable CalculatedStyle style) {
+        super(elem, style, false);
+        setState(State.DONE);
+        _containingBlockWidth = 0;
+    }
+
+    public InlineLayoutBox(LayoutContext c, @Nullable Element elem, @Nullable CalculatedStyle style, int cbWidth) {
+        super(elem, style, false);
+        _containingBlockWidth = cbWidth;
         setMarginTop(c, 0);
         setMarginBottom(c, 0);
         setPending(true);
         calculateHeight(c);
     }
-    
-    private InlineLayoutBox() {
-        setState(Box.DONE);
-    }
-    
+
     public InlineLayoutBox copyOf() {
-        InlineLayoutBox result = new InlineLayoutBox();
-        result.setElement(getElement());
-        
-        result.setStyle(getStyle());
+        InlineLayoutBox result = new InlineLayoutBox(getElement(), getStyle());
         result.setHeight(getHeight());
-        
         result._pending = _pending;
-        
         result.setContainingLayer(getContainingLayer());
-        
         return result;
     }
-    
+
     public void calculateHeight(LayoutContext c) {
         BorderPropertySet border = getBorder(c);
         RectPropertySet padding = getPadding(c);
-        
+
         FSFontMetrics metrics = getStyle().getFSFontMetrics(c);
-        
-        setHeight((int)Math.ceil(border.top() + padding.top() + metrics.getAscent() + 
+
+        setHeight((int)Math.ceil(border.top() + padding.top() + metrics.getAscent() +
                 metrics.getDescent() + padding.bottom() + border.bottom()));
     }
 
@@ -117,62 +114,52 @@ public class InlineLayoutBox extends Box implements InlinePaintable {
     }
 
     public int getInlineChildCount() {
-        return _inlineChildren == null ? 0 : _inlineChildren.size();
+        return _inlineChildren.size();
     }
-    
-    public void addInlineChild(LayoutContext c, Object child) {
+
+    public void addInlineChild(LayoutContext c, InlineChild child) {
         addInlineChild(c, child, true);
     }
-    
-    public void addInlineChild(LayoutContext c, Object child, boolean callUnmarkPending) {
-        if (_inlineChildren == null) {
-            _inlineChildren = new ArrayList();
-        }
-        
+
+    public void addInlineChild(LayoutContext c, InlineChild child, boolean callUnmarkPending) {
         _inlineChildren.add(child);
-        
+
         if (callUnmarkPending && isPending()) {
             unmarkPending(c);
         }
-        
-        if (child instanceof Box) {
-            Box b = (Box)child;
+
+        if (child instanceof Box b) {
             b.setParent(this);
             b.initContainingLayer(c);
-        } else if (child instanceof InlineText) {
-            ((InlineText)child).setParent(this);
+        } else if (child instanceof InlineText inlineText) {
+            inlineText.setParent(this);
         } else {
-            throw new IllegalArgumentException();
+            throw new IllegalArgumentException("Inline child of type " + child.getClass().getName() + " not supported");
         }
     }
-    
-    public List getInlineChildren() {
-        return _inlineChildren == null ? Collections.EMPTY_LIST : _inlineChildren;
+
+    public List<InlineChild> getInlineChildren() {
+        return _inlineChildren;
     }
-    
-    public Object getInlineChild(int i) {
-        if (_inlineChildren == null) {
-            throw new ArrayIndexOutOfBoundsException();
-        } else {
-            return _inlineChildren.get(i);
-        }
+
+    public InlineChild getInlineChild(int i) {
+        return _inlineChildren.get(i);
     }
-    
-    public int getInlineWidth(CssContext cssCtx) {
+
+    public int getInlineWidth(CssContext cssContext) {
         return _inlineWidth;
     }
-    
+
     public void prunePending() {
         if (getInlineChildCount() > 0) {
             for (int i = getInlineChildCount() - 1; i >= 0; i--) {
-                Object child = (Object)getInlineChild(i);
-                if (! (child instanceof InlineLayoutBox)) {
+                InlineChild child = getInlineChild(i);
+                if (! (child instanceof InlineLayoutBox iB)) {
                     break;
                 }
-                
-                InlineLayoutBox iB = (InlineLayoutBox)child;
+
                 iB.prunePending();
-                
+
                 if (iB.isPending()) {
                     removeChild(i);
                 } else {
@@ -201,208 +188,206 @@ public class InlineLayoutBox extends Box implements InlinePaintable {
     public boolean isPending() {
         return _pending;
     }
-    
+
     public void setPending(boolean b) {
         _pending = b;
     }
-    
+
     public void unmarkPending(LayoutContext c) {
         _pending = false;
-        
-        if (getParent() instanceof InlineLayoutBox) {
-            InlineLayoutBox iB = (InlineLayoutBox)getParent();
+
+        if (getParent() instanceof InlineLayoutBox iB) {
             if (iB.isPending()) {
                 iB.unmarkPending(c);
             }
         }
-        
+
         setStartsHere(true);
-        
+
         if (getStyle().requiresLayer()) {
             c.pushLayer(this);
             getLayer().setInline(true);
             connectChildrenToCurrentLayer(c);
         }
     }
-    
+
+    @Override
     public void connectChildrenToCurrentLayer(LayoutContext c) {
         if (getInlineChildCount() > 0) {
             for (int i = 0; i < getInlineChildCount(); i++) {
-                Object obj = getInlineChild(i);
-                if (obj instanceof Box) {
-                    Box box = (Box)obj;
+                InlineChild obj = getInlineChild(i);
+                if (obj instanceof Box box) {
                     box.setContainingLayer(c.getLayer());
                     box.connectChildrenToCurrentLayer(c);
                 }
             }
         }
     }
-    
+
     public void paintSelection(RenderingContext c) {
         for (int i = 0; i < getInlineChildCount(); i++) {
-            Object child = getInlineChild(i);
-            if (child instanceof InlineText) {
-                ((InlineText)child).paintSelection(c);
+            InlineChild child = getInlineChild(i);
+            if (child instanceof InlineText inlineText) {
+                inlineText.paintSelection(c);
             }
         }
     }
-    
+
+    @Override
     public void paintInline(RenderingContext c) {
         if (! getStyle().isVisible()) {
             return;
         }
-        
+
         paintBackground(c);
         paintBorder(c);
-        
+
         if (c.debugDrawInlineBoxes()) {
             paintDebugOutline(c);
         }
-        
-        List textDecorations = getTextDecorations();
+
+        List<TextDecoration> textDecorations = getTextDecorations();
         if (textDecorations != null) {
-            for (Iterator i = textDecorations.iterator(); i.hasNext(); ) {
-                TextDecoration tD = (TextDecoration)i.next();
+            for (TextDecoration tD : textDecorations) {
                 IdentValue ident = tD.getIdentValue();
                 if (ident == IdentValue.UNDERLINE || ident == IdentValue.OVERLINE) {
-                    c.getOutputDevice().drawTextDecoration(c, this, tD);    
+                    c.getOutputDevice().drawTextDecoration(c, this, tD);
                 }
             }
         }
-        
+
         for (int i = 0; i < getInlineChildCount(); i++) {
-            Object child = getInlineChild(i);
-            if (child instanceof InlineText) {
-                ((InlineText)child).paint(c);
+            InlineChild child = getInlineChild(i);
+            if (child instanceof InlineText inlineText) {
+                inlineText.paint(c);
             }
         }
-        
+
         if (textDecorations != null) {
-            for (Iterator i = textDecorations.iterator(); i.hasNext(); ) {
-                TextDecoration tD = (TextDecoration)i.next();
+            for (TextDecoration tD : textDecorations) {
                 IdentValue ident = tD.getIdentValue();
                 if (ident == IdentValue.LINE_THROUGH) {
-                    c.getOutputDevice().drawTextDecoration(c, this, tD);    
+                    c.getOutputDevice().drawTextDecoration(c, this, tD);
                 }
             }
         }
     }
-    
+
+    @Override
     public int getBorderSides() {
         int result = BorderPainter.TOP + BorderPainter.BOTTOM;
-        
+
         if (_startsHere) {
             result += BorderPainter.LEFT;
         }
         if (_endsHere) {
             result += BorderPainter.RIGHT;
         }
-        
+
         return result;
     }
-    
+
+    @Override
     public Rectangle getBorderEdge(int left, int top, CssContext cssCtx) {
         // x, y pins the content area of the box so subtract off top border and padding
         // too
-        
-        float marginLeft = 0;
-        float marginRight = 0;
-        if (_startsHere || _endsHere) {
-            RectPropertySet margin = (RectPropertySet)getMargin(cssCtx);
-            if (_startsHere) {
-                marginLeft = margin.left();
-            } 
-            if (_endsHere) {
-                marginRight = margin.right();
-            }
-        }
+
+        MarginLeftRight margin = getMarginLeftRight(cssCtx);
+
         BorderPropertySet border = getBorder(cssCtx);
         RectPropertySet padding = getPadding(cssCtx);
-        
-        Rectangle result = new Rectangle(
-                (int)(left + marginLeft), 
-                (int)(top - border.top() - padding.top()), 
-                (int)(getInlineWidth(cssCtx) - marginLeft - marginRight), 
+
+        return new Rectangle(
+                (int)(left + margin.left),
+                (int)(top - border.top() - padding.top()),
+                (int)(getInlineWidth(cssCtx) - margin.left - margin.right),
                 getHeight());
-        return result;
     }
-    
-    public Rectangle getMarginEdge(int left, int top, CssContext cssCtx, int tx, int ty) {
-        Rectangle result = getBorderEdge(left, top, cssCtx);
+
+    private record MarginLeftRight(float left, float right) {}
+
+    private MarginLeftRight getMarginLeftRight(CssContext cssCtx) {
         float marginLeft = 0;
         float marginRight = 0;
         if (_startsHere || _endsHere) {
-            RectPropertySet margin = (RectPropertySet)getMargin(cssCtx);
+            RectPropertySet margin = getMargin(cssCtx);
             if (_startsHere) {
                 marginLeft = margin.left();
-            } 
+            }
             if (_endsHere) {
                 marginRight = margin.right();
             }
         }
-        if (marginRight > 0) {
-            result.width += marginRight;
+        return new MarginLeftRight(marginLeft, marginRight);
+    }
+
+    @Override
+    public Rectangle getMarginEdge(int left, int top, CssContext cssCtx, int tx, int ty) {
+        Rectangle result = getBorderEdge(left, top, cssCtx);
+        MarginLeftRight margin = getMarginLeftRight(cssCtx);
+        if (margin.right > 0) {
+            result.width += (int) margin.right;
         }
-        if (marginLeft > 0) {
-            result.x -= marginLeft;
-            result.width += marginLeft;
+        if (margin.left > 0) {
+            result.x -= (int) margin.left;
+            result.width += (int) margin.left;
         }
         result.translate(tx, ty);
         return result;
-    }    
-    
+    }
+
+    @Override
     public Rectangle getContentAreaEdge(int left, int top, CssContext cssCtx) {
         BorderPropertySet border = getBorder(cssCtx);
         RectPropertySet padding = getPadding(cssCtx);
-        
+
         float marginLeft = 0;
         float marginRight = 0;
-        
+
         float borderLeft = 0;
         float borderRight = 0;
-        
+
         float paddingLeft = 0;
         float paddingRight = 0;
-        
+
         if (_startsHere || _endsHere) {
-            RectPropertySet margin = (RectPropertySet)getMargin(cssCtx);
+            RectPropertySet margin = getMargin(cssCtx);
             if (_startsHere) {
                 marginLeft = margin.left();
                 borderLeft = border.left();
                 paddingLeft = padding.left();
-            } 
+            }
             if (_endsHere) {
                 marginRight = margin.right();
                 borderRight = border.right();
                 paddingRight = padding.right();
             }
         }
-        
-        Rectangle result = new Rectangle(
-                (int)(left + marginLeft + borderLeft + paddingLeft), 
-                (int)(top - border.top() - padding.top()), 
+
+        return new Rectangle(
+                (int)(left + marginLeft + borderLeft + paddingLeft),
+                (int)(top - border.top() - padding.top()),
                 (int)(getInlineWidth(cssCtx) - marginLeft - borderLeft - paddingLeft
                     - paddingRight - borderRight - marginRight),
                 getHeight());
-        return result;
     }
-    
+
     public int getLeftMarginBorderPadding(CssContext cssCtx) {
         if (_startsHere) {
-            return getMarginBorderPadding(cssCtx, CalculatedStyle.LEFT);
+            return getMarginBorderPadding(cssCtx, Edge.LEFT);
         } else {
             return 0;
         }
     }
-    
+
     public int getRightMarginPaddingBorder(CssContext cssCtx) {
         if (_endsHere) {
-            return getMarginBorderPadding(cssCtx, CalculatedStyle.RIGHT);
+            return getMarginBorderPadding(cssCtx, Edge.RIGHT);
         } else {
             return 0;
         }
-    }    
-    
+    }
+
     public int getInlineWidth() {
         return _inlineWidth;
     }
@@ -410,72 +395,81 @@ public class InlineLayoutBox extends Box implements InlinePaintable {
     public void setInlineWidth(int inlineWidth) {
         _inlineWidth = inlineWidth;
     }
-    
+
     public boolean isContainsVisibleContent() {
         for (int i = 0; i < getInlineChildCount(); i++) {
-            Object child = (Object)getInlineChild(i);
-            if (child instanceof InlineText) {
-                InlineText iT = (InlineText)child;
-                if (! iT.isEmpty()) {
-                    return true;
+            InlineChild child = getInlineChild(i);
+            switch (child) {
+                case InlineText iT -> {
+                    if (!iT.isEmpty()) {
+                        return true;
+                    }
                 }
-            } else if (child instanceof InlineLayoutBox) {
-                InlineLayoutBox iB = (InlineLayoutBox)child;
-                if (iB.isContainsVisibleContent()) {
-                    return true;
+                case InlineLayoutBox iB -> {
+                    if (iB.isContainsVisibleContent()) {
+                        return true;
+                    }
                 }
-            } else {
-                Box b = (Box)child;
-                if (b.getWidth() > 0 || b.getHeight() > 0) {
-                    return true;
+                case Box b -> {
+                    if (b.getWidth() > 0 || b.getHeight() > 0) {
+                        return true;
+                    }
                 }
+                default -> throw new IllegalStateException("Unexpected value: " + child);
             }
         }
-        return false;
-    }
-    
-    public boolean intersectsInlineBlocks(CssContext cssCtx, Shape clip) {
-        for (int i = 0; i < getInlineChildCount(); i++) {
-            Object obj = getInlineChild(i);
-            
-            if (obj instanceof InlineLayoutBox) {
-                boolean possibleResult = 
-                    ((InlineLayoutBox)obj).intersectsInlineBlocks(cssCtx, clip);
-                if (possibleResult) {
-                    return true;
-                }
-            } else if (obj instanceof Box) {
-                BoxCollector collector = new BoxCollector();
-                if (collector.intersectsAny(cssCtx, clip, (Box)obj)) {
-                    return true;
-                }
-            }
-        }
-        
         return false;
     }
 
-    public List getTextDecorations() {
+    public boolean intersectsInlineBlocks(CssContext cssCtx, Shape clip) {
+        for (int i = 0; i < getInlineChildCount(); i++) {
+            InlineChild obj = getInlineChild(i);
+
+            switch (obj) {
+                case InlineLayoutBox inlineLayoutBox -> {
+                    boolean possibleResult = inlineLayoutBox.intersectsInlineBlocks(cssCtx, clip);
+                    if (possibleResult) {
+                        return true;
+                    }
+                }
+                case Box box -> {
+                    BoxCollector collector = new BoxCollector();
+                    if (collector.intersectsAny(cssCtx, clip, box)) {
+                        return true;
+                    }
+                }
+                default -> {
+                }
+            }
+        }
+
+        return false;
+    }
+
+    @Nullable
+    @CheckReturnValue
+    public List<TextDecoration> getTextDecorations() {
         return _textDecorations;
     }
 
-    public void setTextDecorations(List textDecoration) {
-        _textDecorations = textDecoration;
+    public void setTextDecorations(List<TextDecoration> textDecoration) {
+        _textDecorations = unmodifiableList(requireNonNull(textDecoration));
     }
-    
-    private void addToContentList(List list) {
+
+    private void addToContentList(List<Box> list) {
         list.add(this);
-        
+
         for (int i = 0; i < getInlineChildCount(); i++) {
-            Object child = (Object)getInlineChild(i);
-            if (child instanceof InlineLayoutBox) {
-                ((InlineLayoutBox)child).addToContentList(list);
-            } else if (child instanceof Box) {
-                list.add(child);
+            InlineChild child = getInlineChild(i);
+            switch (child) {
+                case InlineLayoutBox inlineLayoutBox -> inlineLayoutBox.addToContentList(list);
+                case Box box -> list.add(box);
+                default -> {
+                }
             }
         }
     }
-    
+
     public LineBox getLineBox() {
         Box b = getParent();
         while (! (b instanceof LineBox)) {
@@ -483,36 +477,35 @@ public class InlineLayoutBox extends Box implements InlinePaintable {
         }
         return (LineBox)b;
     }
-    
-    public List getElementWithContent() {
+
+    public List<Box> getElementWithContent() {
         // inefficient, but the lists in question shouldn't be very long
-        
-        List result = new ArrayList();
-        
+
+        List<Box> result = new ArrayList<>();
+
         BlockBox container = (BlockBox)getLineBox().getParent();
         while (true) {
-            List elementBoxes = container.getElementBoxes(getElement());
-            for (int i = 0; i < elementBoxes.size(); i++) {
-                InlineLayoutBox iB = (InlineLayoutBox)elementBoxes.get(i);
-                iB.addToContentList(result);
+            List<Box> elementBoxes = container.getElementBoxes(getElement());
+            for (Box elementBox : elementBoxes) {
+                ((InlineLayoutBox) elementBox).addToContentList(result);
             }
-            
+
             if ( ! (container instanceof AnonymousBlockBox) ||
                     containsEnd(result)) {
                 break;
             }
-            
+
             container = addFollowingBlockBoxes(container, result);
-            
+
             if (container == null) {
                 break;
             }
         }
-        
+
         return result;
     }
-    
-    private AnonymousBlockBox addFollowingBlockBoxes(BlockBox container, List result) {
+
+    private AnonymousBlockBox addFollowingBlockBoxes(BlockBox container, List<Box> result) {
         Box parent = container.getParent();
         int current = 0;
         for (; current < parent.getChildCount(); current++) {
@@ -521,7 +514,7 @@ public class InlineLayoutBox extends Box implements InlinePaintable {
                 break;
             }
         }
-        
+
         for (; current < parent.getChildCount(); current++) {
             if (parent.getChild(current) instanceof AnonymousBlockBox) {
                 break;
@@ -529,17 +522,14 @@ public class InlineLayoutBox extends Box implements InlinePaintable {
                 result.add(parent.getChild(current));
             }
         }
-        
-        return current == parent.getChildCount() ? null : 
+
+        return current == parent.getChildCount() ? null :
             (AnonymousBlockBox)parent.getChild(current);
     }
-    
-    private boolean containsEnd(List result) {
-        
-        for (int i = 0; i < result.size(); i++) {
-            Box b = (Box)result.get(i);
-            if (b instanceof InlineLayoutBox) {
-                InlineLayoutBox iB = (InlineLayoutBox)b;
+
+    private boolean containsEnd(List<Box> result) {
+        for (Box box : result) {
+            if (box instanceof InlineLayoutBox iB) {
                 if (getElement() == iB.getElement() && iB.isEndsHere()) {
                     return true;
                 }
@@ -547,13 +537,13 @@ public class InlineLayoutBox extends Box implements InlinePaintable {
         }
         return false;
     }
-    
-    public List getElementBoxes(Element elem) {
-        List result = new ArrayList();
+
+    @Override
+    public List<Box> getElementBoxes(Element elem) {
+        List<Box> result = new ArrayList<>();
         for (int i = 0; i < getInlineChildCount(); i++) {
-            Object child = getInlineChild(i);
-            if (child instanceof Box) {
-                Box b = (Box)child;
+            InlineChild child = getInlineChild(i);
+            if (child instanceof Box b) {
                 if (b.getElement() == elem) {
                     result.add(b);
                 }
@@ -562,71 +552,69 @@ public class InlineLayoutBox extends Box implements InlinePaintable {
         }
         return result;
     }
-    
+
+    @Override
     public Dimension positionRelative(CssContext cssCtx) {
         Dimension delta = super.positionRelative(cssCtx);
-        
+
         setX(getX() - delta.width);
         setY(getY() - delta.height);
-        
-        List toTranslate = getElementWithContent();
-        
-        for (int i = 0; i < toTranslate.size(); i++) {
-            Box b = (Box)toTranslate.get(i);
-            b.setX(b.getX() + delta.width);
-            b.setY(b.getY() + delta.height);
-            
-            b.calcCanvasLocation();
-            b.calcChildLocations();
+
+        List<Box> toTranslate = getElementWithContent();
+
+        for (Box box : toTranslate) {
+            box.setX(box.getX() + delta.width);
+            box.setY(box.getY() + delta.height);
+
+            box.calcCanvasLocation();
+            box.calcChildLocations();
         }
-        
+
         return delta;
     }
-    
-    public void addAllChildren(List list, Layer layer) {
+
+    public void addAllChildren(List<Box> list, Layer layer) {
         for (int i = 0; i < getInlineChildCount(); i++) {
-            Object child = getInlineChild(i);
-            if (child instanceof Box) {
-                if (((Box)child).getContainingLayer() == layer) {
-                    list.add(child);
-                    if (child instanceof InlineLayoutBox) {
-                        ((InlineLayoutBox)child).addAllChildren(list, layer);
+            InlineChild child = getInlineChild(i);
+            if (child instanceof Box box) {
+                if (box.getContainingLayer() == layer) {
+                    list.add(box);
+                    if (child instanceof InlineLayoutBox inlineLayoutBox) {
+                        inlineLayoutBox.addAllChildren(list, layer);
                     }
                 }
             }
         }
     }
-    
+
     public void paintDebugOutline(RenderingContext c) {
         c.getOutputDevice().drawDebugOutline(c, this, FSRGBColor.BLUE);
     }
-    
+
+    @Override
     protected void resetChildren(LayoutContext c) {
         for (int i = 0; i < getInlineChildCount(); i++) {
-            Object object = getInlineChild(i);
-            if (object instanceof Box) {
-                ((Box)object).reset(c);
+            InlineChild object = getInlineChild(i);
+            if (object instanceof Box box) {
+                box.reset(c);
             }
         }
     }
-    
+
+    @Override
     public void removeChild(Box child) {
-        if (_inlineChildren != null) {
-            _inlineChildren.remove(child);
-        }
+        _inlineChildren.remove(child);
     }
-    
+
+    @Override
     public void removeChild(int i) {
-        if (_inlineChildren != null) {
-            _inlineChildren.remove(i);
-        }
+        _inlineChildren.remove(i);
     }
-    
+
+    @Nullable
+    @CheckReturnValue
+    @Override
     protected Box getPrevious(Box child) {
-        if (_inlineChildren == null) {
-            return null;
-        }
-        
         for (int i = 0; i < _inlineChildren.size() - 1; i++) {
             Object obj = _inlineChildren.get(i);
             if (obj == child) {
@@ -634,156 +622,167 @@ public class InlineLayoutBox extends Box implements InlinePaintable {
                     return null;
                 } else {
                     Object previous = _inlineChildren.get(i-1);
-                    return previous instanceof Box ? (Box)previous : null;
+                    return previous instanceof Box box ? box : null;
                 }
             }
         }
-        
+
         return null;
     }
-    
+
+    @Nullable
+    @CheckReturnValue
+    @Override
     protected Box getNext(Box child) {
-        if (_inlineChildren == null) {
-            return null;
-        }
-        
         for (int i = 0; i < _inlineChildren.size() - 1; i++) {
             Object obj = _inlineChildren.get(i);
             if (obj == child) {
                 Object next = _inlineChildren.get(i+1);
-                return next instanceof Box ? (Box)next : null;
+                return next instanceof Box box ? box : null;
             }
         }
-        
+
         return null;
     }
-    
+
+    @Override
     public void calcCanvasLocation() {
         LineBox lineBox = getLineBox();
         setAbsX(lineBox.getAbsX() + getX());
         setAbsY(lineBox.getAbsY() + getY());
     }
-    
+
+    @Override
     public void calcChildLocations() {
         for (int i = 0; i < getInlineChildCount(); i++) {
-            Object obj = getInlineChild(i);
-            if (obj instanceof Box) {
-                Box child = (Box)obj;
+            InlineChild obj = getInlineChild(i);
+            if (obj instanceof Box child) {
                 child.calcCanvasLocation();
                 child.calcChildLocations();
             }
         }
     }
-    
-    public void clearSelection(List modified) {
+
+    @Override
+    public void clearSelection(List<Box> modified) {
         boolean changed = false;
         for (int i = 0; i < getInlineChildCount(); i++) {
-            Object obj = getInlineChild(i);
-            if (obj instanceof Box) {
-                ((Box)obj).clearSelection(modified);
-            } else {
-                changed |= ((InlineText)obj).clearSelection();
+            InlineChild obj = getInlineChild(i);
+            switch (obj) {
+                case Box box -> box.clearSelection(modified);
+                default -> changed = changed || ((InlineText) obj).clearSelection();
             }
         }
-        
+
         if (changed) {
             modified.add(this);
         }
     }
-    
+
+    @Override
     public void selectAll() {
         for (int i = 0; i < getInlineChildCount(); i++) {
-            Object obj = getInlineChild(i);
-            if (obj instanceof Box) {
-                ((Box)obj).selectAll();
-            } else {
-                ((InlineText)obj).selectAll();
+            InlineChild obj = getInlineChild(i);
+            switch (obj) {
+                case Box box -> box.selectAll();
+                case InlineText inlineText -> inlineText.selectAll();
+                default -> throw new IllegalStateException("Unexpected inline child type: " + obj.getClass().getName());
             }
         }
     }
-    
+
+    @Override
     protected void calcChildPaintingInfo(
             CssContext c, PaintingInfo result, boolean useCache) {
         for (int i = 0; i < getInlineChildCount(); i++) {
-            Object obj = getInlineChild(i);
-            if (obj instanceof Box) {
-                PaintingInfo info = ((Box)obj).calcPaintingInfo(c, useCache);
+            InlineChild obj = getInlineChild(i);
+            if (obj instanceof Box box) {
+                PaintingInfo info = box.calcPaintingInfo(c, useCache);
                 moveIfGreater(result.getOuterMarginCorner(), info.getOuterMarginCorner());
                 result.getAggregateBounds().add(info.getAggregateBounds());
-            } 
+            }
         }
     }
-    
+
     public void lookForDynamicFunctions(RenderingContext c) {
         for (int i = 0; i < getInlineChildCount(); i++) {
-            Object obj = getInlineChild(i);
-            if (obj instanceof InlineText) {
-                InlineText iT = (InlineText)obj;
-                if (iT.isDynamicFunction()) {
-                    iT.updateDynamicValue(c);
+            InlineChild obj = getInlineChild(i);
+            switch (obj) {
+                case InlineText iT -> {
+                    if (iT.isDynamicFunction()) {
+                        iT.updateDynamicValue(c);
+                    }
                 }
-            } else if (obj instanceof InlineLayoutBox) {
-                ((InlineLayoutBox)obj).lookForDynamicFunctions(c);
+                case InlineLayoutBox inlineLayoutBox -> inlineLayoutBox.lookForDynamicFunctions(c);
+                default -> {
+                }
             }
-        } 
+        }
     }
 
+    @Nullable
+    @CheckReturnValue
     public InlineText findTrailingText() {
         if (getInlineChildCount() == 0) {
             return null;
         }
-        
+
         InlineText result = null;
-        
+
         for (int offset = getInlineChildCount() - 1; offset >= 0; offset--) {
-            Object child = getInlineChild(offset);
-            if (child instanceof InlineText) {
-                result = (InlineText)child;
-                if (result.isEmpty()) {
-                    continue;
+            InlineChild child = getInlineChild(offset);
+            switch (child) {
+                case InlineText inlineText -> {
+                    result = inlineText;
+                    if (result.isEmpty()) {
+                        continue;
+                    }
+                    return result;
                 }
-                return result;
-            } else if (child instanceof InlineLayoutBox) {
-                result = ((InlineLayoutBox)child).findTrailingText();
-                if (result != null && result.isEmpty()) {
-                    continue;
+                case InlineLayoutBox inlineLayoutBox -> {
+                    result = inlineLayoutBox.findTrailingText();
+                    if (result != null && result.isEmpty()) {
+                        continue;
+                    }
+                    return result;
                 }
-                return result;
-            } else {
-                return null;
+                default -> {
+                    return null;
+                }
             }
         }
-        
+
         return result;
     }
-    
+
     public void calculateTextDecoration(LayoutContext c) {
-        List decorations = 
-            InlineBoxing.calculateTextDecorations(this, getBaseline(), 
-                    getStyle().getFSFontMetrics(c));
+        List<TextDecoration> decorations =
+            InlineBoxing.calculateTextDecorations(c, this, getBaseline(), getStyle().getFSFontMetrics(c));
         setTextDecorations(decorations);
     }
-    
+
+    @Nullable
+    @CheckReturnValue
+    @Override
     public Box find(CssContext cssCtx, int absX, int absY, boolean findAnonymous) {
         PaintingInfo pI = getPaintingInfo();
         if (pI != null && ! pI.getAggregateBounds().contains(absX, absY)) {
             return null;
         }
-        
-        Box result = null;
+
         for (int i = 0; i < getInlineChildCount(); i++) {
-            Object child = getInlineChild(i);
-            if (child instanceof Box) {
-                    result = ((Box)child).find(cssCtx, absX, absY, findAnonymous);
+            InlineChild child = getInlineChild(i);
+            if (child instanceof Box childBox) {
+                    Box result = childBox.find(cssCtx, absX, absY, findAnonymous);
                     if (result != null) {
                         return result;
                     }
             }
         }
-        
+
         Rectangle edge = getContentAreaEdge(getAbsX(), getAbsY(), cssCtx);
-        result = edge.contains(absX, absY) && getStyle().isVisible() ? this : null;
-        
+        Box result = edge.contains(absX, absY) && getStyle().isVisible() ? this : null;
+
         if (! findAnonymous && result != null && getElement() == null) {
             return getParent().getParent();
         } else {
@@ -791,24 +790,23 @@ public class InlineLayoutBox extends Box implements InlinePaintable {
         }
     }
 
+    @Override
     public int getContainingBlockWidth() {
         return _containingBlockWidth;
     }
 
-    public void setContainingBlockWidth(int containingBlockWidth) {
-        _containingBlockWidth = containingBlockWidth;
-    }
-    
+    @Override
     public String toString() {
-        StringBuffer result = new StringBuffer();
-        result.append("InlineLayoutBox: ");
+        StringBuilder result = new StringBuilder();
+        result.append(getClass().getSimpleName());
+        result.append(": ");
         if (getElement() != null) {
             result.append("<");
             result.append(getElement().getNodeName());
             result.append("> ");
         } else {
             result.append("(anonymous) ");
-        }       
+        }
         if (isStartsHere() || isEndsHere()) {
             result.append("(");
             if (isStartsHere()) {
@@ -822,53 +820,52 @@ public class InlineLayoutBox extends Box implements InlinePaintable {
         result.append("(baseline=");
         result.append(_baseline);
         result.append(") ");
-        result.append("(" + getAbsX() + "," + getAbsY() + ")->(" + getInlineWidth() + " x " + getHeight() + ")");
+        appendPosition(result);
+        appendSize(result);
         return result.toString();
-    } 
-    
-    public String dump(LayoutContext c, String indent, int which) {
-        if (which != Box.DUMP_RENDER) {
-            throw new IllegalArgumentException();
+    }
+
+    @Override
+    public String dump(LayoutContext c, String indent, Dump which) {
+        if (which != Dump.RENDER) {
+            throw new IllegalArgumentException("Which " + which + " not supported");
         }
-        
-        StringBuffer result = new StringBuffer(indent);
+
+        StringBuilder result = new StringBuilder(indent);
         result.append(this);
-        result.append('\n');
-        
-        for (Iterator i = getInlineChildren().iterator(); i.hasNext(); ) {
-            Object obj = i.next();
-            if (obj instanceof Box) {
-                Box b = (Box)obj;
+
+        for (InlineChild obj : getInlineChildren()) {
+            result.append('\n');
+            if (obj instanceof Box b) {
                 result.append(b.dump(c, indent + "  ", which));
                 if (result.charAt(result.length()-1) == '\n') {
                     result.deleteCharAt(result.length()-1);
                 }
             } else {
-                result.append(indent + "  ");
-                result.append(obj.toString());
-            }
-            if (i.hasNext()) {
-                result.append('\n');
+                result.append(indent).append("  ").append(obj);
             }
         }
-        
+
         return result.toString();
     }
-    
+
+    @Override
     public void restyle(LayoutContext c) {
         super.restyle(c);
         calculateTextDecoration(c);
     }
-    
+
+    @Override
     protected void restyleChildren(LayoutContext c) {
         for (int i = 0; i < getInlineChildCount(); i++) {
-            Object obj = getInlineChild(i);
-            if (obj instanceof Box) {
-                ((Box)obj).restyle(c);
+            InlineChild obj = getInlineChild(i);
+            if (obj instanceof Box box) {
+                box.restyle(c);
             }
         }
     }
-    
+
+    @Override
     public Box getRestyleTarget() {
         // Inline boxes may be broken across lines so back out
         // to the nearest block box
@@ -878,61 +875,64 @@ public class InlineLayoutBox extends Box implements InlinePaintable {
         }
         return result.getParent();
     }
-    
-    public void collectText(RenderingContext c, StringBuffer buffer) throws IOException {
-        for (Iterator i = getInlineChildren().iterator(); i.hasNext(); ) {
-            Object obj = (Object)i.next();
-            if (obj instanceof InlineText) {
-                buffer.append(((InlineText)obj).getTextExportText());
+
+    @Override
+    public void collectText(RenderingContext c, StringBuilder buffer) throws IOException {
+        for (InlineChild obj : getInlineChildren()) {
+            if (obj instanceof InlineText inlineText) {
+                buffer.append(inlineText.getTextExportText());
+            } else if (obj instanceof Box box) {
+                box.collectText(c, buffer);
             } else {
-                ((Box)obj).collectText(c, buffer);
+                throw new IllegalStateException("Unexpected inline child type: " + obj.getClass().getName());
             }
         }
     }
-    
+
     public void countJustifiableChars(CharCounts counts) {
         boolean justifyThis = getStyle().isTextJustify();
-        for (Iterator i = getInlineChildren().iterator(); i.hasNext(); ) {
-            Object o = i.next();
-            if (o instanceof InlineLayoutBox) {
-                ((InlineLayoutBox)o).countJustifiableChars(counts);
-            } else if (o instanceof InlineText && justifyThis) {
-                ((InlineText)o).countJustifiableChars(counts);
+        for (InlineChild o : getInlineChildren()) {
+            if (o instanceof InlineLayoutBox inlineLayoutBox) {
+                inlineLayoutBox.countJustifiableChars(counts);
+            } else if (o instanceof InlineText inlineText && justifyThis) {
+                inlineText.countJustifiableChars(counts);
             }
         }
     }
-    
+
     public float adjustHorizontalPosition(JustificationInfo info, float adjust) {
         float runningTotal = adjust;
-        
+
         float result = 0.0f;
-        
-        for (Iterator i = getInlineChildren().iterator(); i.hasNext(); ) {
-            Object o = i.next();
-            
-            if (o instanceof InlineText) {
-                InlineText iT = (InlineText)o;
-                
-                iT.setX(iT.getX() + Math.round(result));
-                
-                float adj = iT.calcTotalAdjustment(info);
-                result += adj;
-                runningTotal += adj;
-            } else {
-                Box b = (Box)o;
-                b.setX(b.getX() + Math.round(runningTotal));
-                
-                if (b instanceof InlineLayoutBox) {
-                    float adj = ((InlineLayoutBox)b).adjustHorizontalPosition(info, runningTotal);
+
+        for (InlineChild o : getInlineChildren()) {
+            switch (o) {
+                case InlineText iT -> {
+
+                    iT.setX(iT.getX() + Math.round(result));
+
+                    float adj = iT.calcTotalAdjustment(info);
                     result += adj;
                     runningTotal += adj;
                 }
+                case Box b -> {
+                    b.setX(b.getX() + Math.round(runningTotal));
+
+                    if (b instanceof InlineLayoutBox) {
+                        float adj = ((InlineLayoutBox) b).adjustHorizontalPosition(info, runningTotal);
+                        result += adj;
+                        runningTotal += adj;
+                    }
+                }
+                default -> {
+                }
             }
         }
-        
+
         return result;
     }
-    
+
+    @Override
     public int getEffectiveWidth() {
         return getInlineWidth();
     }

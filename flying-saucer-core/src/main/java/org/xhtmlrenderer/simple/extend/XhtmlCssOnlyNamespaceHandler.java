@@ -18,26 +18,34 @@
  */
 package org.xhtmlrenderer.simple.extend;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-
+import com.google.errorprone.annotations.CheckReturnValue;
+import org.jspecify.annotations.Nullable;
 import org.w3c.dom.CharacterData;
+import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
-import org.w3c.dom.Text;
-import org.xhtmlrenderer.css.extend.StylesheetFactory;
-import org.xhtmlrenderer.css.sheet.Stylesheet;
 import org.xhtmlrenderer.css.sheet.StylesheetInfo;
 import org.xhtmlrenderer.simple.NoNamespaceHandler;
 import org.xhtmlrenderer.util.Configuration;
-import org.xhtmlrenderer.util.XRLog;
+
+import java.io.IOException;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.Locale.ROOT;
+import static java.util.Objects.requireNonNull;
+import static java.util.Objects.requireNonNullElseGet;
+import static org.xhtmlrenderer.css.sheet.StylesheetInfo.Origin.AUTHOR;
+import static org.xhtmlrenderer.css.sheet.StylesheetInfo.Origin.USER_AGENT;
+import static org.xhtmlrenderer.css.sheet.StylesheetInfo.mediaTypes;
+import static org.xhtmlrenderer.util.TextUtil.readTextContent;
 
 /**
  * Handles xhtml but only css styling is honored,
@@ -45,177 +53,112 @@ import org.xhtmlrenderer.util.XRLog;
  */
 public class XhtmlCssOnlyNamespaceHandler extends NoNamespaceHandler {
 
-    /**
-     * Description of the Field
-     */
-    final static String _namespace = "http://www.w3.org/1999/xhtml";
+    private static final String NAMESPACE = "http://www.w3.org/1999/xhtml";
 
-    private static StylesheetInfo _defaultStylesheet;
-    private static boolean _defaultStylesheetError = false;
-
-    private final Map _metadata = null;
+    @Nullable
+    private static volatile StylesheetInfo _defaultStylesheet;
+    private static final AtomicLong inlineCssCounter = new AtomicLong();
 
     /**
      * Gets the namespace attribute of the XhtmlNamespaceHandler object
      *
      * @return The namespace value
      */
+    @Override
+    @CheckReturnValue
     public String getNamespace() {
-        return _namespace;
+        return NAMESPACE;
     }
 
     /**
      * Gets the class attribute of the XhtmlNamespaceHandler object
-     *
-     * @param e PARAM
-     * @return The class value
      */
-    public String getClass(org.w3c.dom.Element e) {
+    @Override
+    @CheckReturnValue
+    public String getClass(Element e) {
         return e.getAttribute("class");
     }
 
     /**
      * Gets the iD attribute of the XhtmlNamespaceHandler object
-     *
-     * @param e PARAM
-     * @return The iD value
      */
-    public String getID(org.w3c.dom.Element e) {
-        String result = e.getAttribute("id").trim();
-        return result.length() == 0 ? null : result;
+    @Override
+    @Nullable
+    @CheckReturnValue
+    public String getID(Element e) {
+        return getAttribute(e, "id");
     }
 
-    protected String convertToLength(String value) {
-        if (isInteger(value)) {
-            return value + "px";
-        } else {
-            return value;
-        }
-    }
-
-    protected boolean isInteger(String value) {
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (! (c >= '0' && c <= '9')) {
-                return false;
-            }
-        }
-        return true;
-    }
-
+    @Nullable
     protected String getAttribute(Element e, String attrName) {
-        String result = e.getAttribute(attrName);
-        result = result.trim();
-        return result.length() == 0 ? null : result;
+        String result = e.getAttribute(attrName).trim();
+        return result.isEmpty() ? null : result;
     }
 
     /**
      * Gets the elementStyling attribute of the XhtmlNamespaceHandler object
-     *
-     * @param e PARAM
      * @return The elementStyling value
      */
-    public String getElementStyling(org.w3c.dom.Element e) {
-        StringBuffer style = new StringBuffer();
-        if (e.getNodeName().equals("td") || e.getNodeName().equals("th")) {
-            String s;
-            s = getAttribute(e, "colspan");
-            if (s != null) {
-                style.append("-fs-table-cell-colspan: ");
-                style.append(s);
-                style.append(";");
+    @Override
+    @CheckReturnValue
+    public String getElementStyling(Element e) {
+        StyleBuilder style = new StyleBuilder();
+        switch (e.getNodeName()) {
+            case "td":
+            case "th": {
+                style.append(e, "colspan", "-fs-table-cell-colspan: ");
+                style.append(e, "rowspan", "-fs-table-cell-rowspan: ");
+                break;
             }
-            s = getAttribute(e, "rowspan");
-            if (s != null) {
-                style.append("-fs-table-cell-rowspan: ");
-                style.append(s);
-                style.append(";");
+            case "img":
+            case "svg": {
+                style.appendWidth(e);
+                style.appendHeight(e);
+                break;
             }
-        } else if (e.getNodeName().equals("img")) {
-            String s;
-            s = getAttribute(e, "width");
-            if (s != null) {
-                style.append("width: ");
-                style.append(convertToLength(s));
-                style.append(";");
-            }
-            s = getAttribute(e, "height");
-            if (s != null) {
-                style.append("height: ");
-                style.append(convertToLength(s));
-                style.append(";");
-            }
-        } else if (e.getNodeName().equals("colgroup") || e.getNodeName().equals("col")) {
-            String s;
-            s = getAttribute(e, "span");
-            if (s != null) {
-                style.append("-fs-table-cell-colspan: ");
-                style.append(s);
-                style.append(";");
-            }
-            s = getAttribute(e, "width");
-            if (s != null) {
-                style.append("width: ");
-                style.append(convertToLength(s));
-                style.append(";");
+            case "colgroup":
+            case "col": {
+                style.append(e, "span", "-fs-table-cell-colspan: ");
+                style.appendWidth(e);
+                break;
             }
         }
-        style.append(e.getAttribute("style"));
+        style.appendRawStyle(e.getAttribute("style"));
         return style.toString();
     }
 
     /**
      * Gets the linkUri attribute of the XhtmlNamespaceHandler object
-     *
-     * @param e PARAM
-     * @return The linkUri value
      */
-    public String getLinkUri(org.w3c.dom.Element e) {
-        String href = null;
-        if (e.getNodeName().equalsIgnoreCase("a") && e.hasAttribute("href")) {
-            href = e.getAttribute("href");
-        }
-        return href;
+    @Override
+    @Nullable
+    @CheckReturnValue
+    public String getLinkUri(Element e) {
+        return e.getNodeName().equalsIgnoreCase("a") && e.hasAttribute("href") ? e.getAttribute("href") : null;
     }
 
-    public String getAnchorName(Element e) {
-        if (e != null && e.getNodeName().equalsIgnoreCase("a") &&
-                e.hasAttribute("name")) {
+    @Override
+    @Nullable
+    @CheckReturnValue
+    public String getAnchorName(@Nullable Element e) {
+        if (e != null && "a".equalsIgnoreCase(e.getNodeName()) && e.hasAttribute("name")) {
             return e.getAttribute("name");
         }
         return null;
     }
 
-    private static String readTextContent(Element element) {
-        StringBuffer result = new StringBuffer();
-        Node current = element.getFirstChild();
-        while (current != null) {
-            short nodeType = current.getNodeType();
-            if (nodeType == Node.TEXT_NODE || nodeType == Node.CDATA_SECTION_NODE) {
-                Text t = (Text)current;
-                result.append(t.getData());
-            }
-            current = current.getNextSibling();
-        }
-        return result.toString();
-    }
+    static String collapseWhiteSpace(String text) {
+        int length = text.length();
+        char last = '?';
 
-    private static String collapseWhiteSpace(String text) {
-        StringBuffer result = new StringBuffer();
-        int l = text.length();
-        for (int i = 0; i < l; i++) {
+        StringBuilder result = new StringBuilder(length);
+        for (int i = 0; i < length; i++) {
             char c = text.charAt(i);
-            if (Character.isWhitespace(c)) {
-                result.append(' ');
-                while (++i < l) {
-                    c = text.charAt(i);
-                    if (! Character.isWhitespace(c)) {
-                        i--;
-                        break;
-                    }
-                }
-            } else {
+            if (Character.isWhitespace(c)) c = ' ';
+
+            if (c != ' ' || last != ' ') {
                 result.append(c);
+                last = c;
             }
         }
         return result.toString();
@@ -227,7 +170,9 @@ public class XhtmlCssOnlyNamespaceHandler extends NoNamespaceHandler {
      * @param doc the document to search for a title
      * @return The document's title, or "" if none found
      */
-    public String getDocumentTitle(org.w3c.dom.Document doc) {
+    @Override
+    @CheckReturnValue
+    public String getDocumentTitle(Document doc) {
         String title = "";
 
         Element html = doc.getDocumentElement();
@@ -242,6 +187,7 @@ public class XhtmlCssOnlyNamespaceHandler extends NoNamespaceHandler {
         return title;
     }
 
+    @Nullable
     private Element findFirstChild(Element parent, String targetName) {
         NodeList children = parent.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
@@ -254,82 +200,55 @@ public class XhtmlCssOnlyNamespaceHandler extends NoNamespaceHandler {
         return null;
     }
 
+    @Nullable
+    @CheckReturnValue
     protected StylesheetInfo readStyleElement(Element style) {
-        String media = style.getAttribute("media");
-        if ("".equals(media)) {
-            media = "all";
-        }//default for HTML is "screen", but that is silly and firefox seems to assume "all"
-        StylesheetInfo info = new StylesheetInfo();
-        info.setMedia(media);
-        info.setType(style.getAttribute("type"));
-        info.setTitle(style.getAttribute("title"));
-        info.setOrigin(StylesheetInfo.AUTHOR);
+        String css = extractContent(style);
+        if (css.isEmpty()) {
+            return null;
+        }
 
-        StringBuffer buf = new StringBuffer();
+        String media = style.getAttribute("media");
+        String uri = "inline:" + inlineCssCounter.incrementAndGet(); // just some unique value to cache by
+        return new StylesheetInfo(AUTHOR, uri, mediaTypes(media), css);
+    }
+
+    @CheckReturnValue
+    private static String extractContent(Element style) {
+        StringBuilder buf = new StringBuilder();
         Node current = style.getFirstChild();
         while (current != null) {
-            if (current instanceof CharacterData) {
-                buf.append(((CharacterData)current).getData());
+            if (current instanceof CharacterData characterData) {
+                buf.append(characterData.getData());
             }
             current = current.getNextSibling();
         }
 
-        String css = buf.toString().trim();
-        if (css.length() > 0) {
-            info.setContent(css.toString());
-
-            return info;
-        } else {
-            return null;
-        }
+        return buf.toString().trim();
     }
 
+    @Nullable
     protected StylesheetInfo readLinkElement(Element link) {
-        String rel = link.getAttribute("rel").toLowerCase();
-        if (rel.indexOf("alternate") != -1) {
+        String rel = link.getAttribute("rel").toLowerCase(ROOT);
+        if (rel.contains("alternate")) {
             return null;
         }//DON'T get alternate stylesheets
-        if (rel.indexOf("stylesheet") == -1) {
+        if (!rel.contains("stylesheet")) {
             return null;
         }
 
-        String type = link.getAttribute("type");
-        if (! (type.equals("") || type.equals("text/css"))) {
-            return null;
-        }
-
-        StylesheetInfo info = new StylesheetInfo();
-
-        if (type.equals("")) {
-            type = "text/css";
-        } // HACK is not entirely correct because default may be set by META tag or HTTP headers
-        info.setType(type);
-
-        info.setOrigin(StylesheetInfo.AUTHOR);
-
-        info.setUri(link.getAttribute("href"));
-        String media = link.getAttribute("media");
-        if ("".equals(media)) {
-            media = "all";
-        }
-        info.setMedia(media);
-
-        String title = link.getAttribute("title");
-        info.setTitle(title);
-
-        return info;
+        String uri = link.getAttribute("href");
+        return new StylesheetInfo(AUTHOR, uri, mediaTypes(link.getAttribute("media")), null);
     }
 
     /**
      * Gets the stylesheetLinks attribute of the XhtmlNamespaceHandler object
-     *
-     * @param doc PARAM
-     * @return The stylesheetLinks value
      */
-    public StylesheetInfo[] getStylesheets(org.w3c.dom.Document doc) {
-        List result = new ArrayList();
+    @Override
+    @CheckReturnValue
+    public List<StylesheetInfo> getStylesheets(Document doc) {
         //get the processing-instructions (actually for XmlDocuments)
-        result.addAll(Arrays.asList(super.getStylesheets(doc)));
+        List<StylesheetInfo> result = new ArrayList<>(super.getStylesheets(doc));
 
         //get the link elements
         Element html = doc.getDocumentElement();
@@ -339,17 +258,14 @@ public class XhtmlCssOnlyNamespaceHandler extends NoNamespaceHandler {
             while (current != null) {
                 if (current.getNodeType() == Node.ELEMENT_NODE) {
                     Element elem = (Element)current;
-                    StylesheetInfo info = null;
-                    String elemName = elem.getLocalName();
-                    if (elemName == null)
-                    {
-                        elemName = elem.getTagName();
-                    }
-                    if (elemName.equals("link")) {
-                        info = readLinkElement(elem);
-                    } else if (elemName.equals("style")) {
-                        info = readStyleElement(elem);
-                    }
+
+                    String elemName = requireNonNullElseGet(elem.getLocalName(), () -> elem.getTagName());
+
+                    StylesheetInfo info = switch (elemName) {
+                        case "link" -> readLinkElement(elem);
+                        case "style" -> readStyleElement(elem);
+                        default -> null;
+                    };
                     if (info != null) {
                         result.add(info);
                     }
@@ -358,76 +274,41 @@ public class XhtmlCssOnlyNamespaceHandler extends NoNamespaceHandler {
             }
         }
 
-        return (StylesheetInfo[])result.toArray(new StylesheetInfo[result.size()]);
+        return result;
     }
 
-    public StylesheetInfo getDefaultStylesheet(StylesheetFactory factory) {
-        synchronized (XhtmlCssOnlyNamespaceHandler.class) {
-            if (_defaultStylesheet != null) {
-                return _defaultStylesheet;
-            }
-
-            if (_defaultStylesheetError) {
-                return null;
-            }
-
-            StylesheetInfo info = new StylesheetInfo();
-            info.setUri(getNamespace());
-            info.setOrigin(StylesheetInfo.USER_AGENT);
-            info.setMedia("all");
-            info.setType("text/css");
-
-            InputStream is = null;
-            try {
-                is = getDefaultStylesheetStream();
-
-                if (_defaultStylesheetError) {
-                    return null;
-                }
-
-                Stylesheet sheet = factory.parse(new InputStreamReader(is), info);
-                info.setStylesheet(sheet);
-
-                is.close();
-                is = null;
-            } catch (Exception e) {
-                _defaultStylesheetError = true;
-                XRLog.exception("Could not parse default stylesheet", e);
-            } finally {
-                if (is != null) {
-                    try {
-                        is.close();
-                    } catch (IOException e) {
-                        //  ignore
-                    }
+    @Override
+    @CheckReturnValue
+    public Optional<StylesheetInfo> getDefaultStylesheet() {
+        if (_defaultStylesheet == null) {
+            synchronized (this) {
+                if (_defaultStylesheet == null) {
+                    URL url = getDefaultStylesheetUrl();
+                    _defaultStylesheet = new StylesheetInfo(USER_AGENT, url.toString(), mediaTypes(""), readDefaultStylesheet(url));
                 }
             }
+        }
+        return Optional.ofNullable(_defaultStylesheet);
+    }
 
-            _defaultStylesheet = info;
-
-            return _defaultStylesheet;
+    private static String readDefaultStylesheet(URL url) {
+        try (var stream = url.openStream()) {
+            return new String(stream.readAllBytes(), UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("Can't read default CSS from " + url, e);
         }
     }
 
-    private InputStream getDefaultStylesheetStream() {
-        InputStream stream = null;
+    @CheckReturnValue
+    private URL getDefaultStylesheetUrl() {
         String defaultStyleSheet = Configuration.valueFor("xr.css.user-agent-default-css") + "XhtmlNamespaceHandler.css";
-        stream = this.getClass().getResourceAsStream(defaultStyleSheet);
-        if (stream == null) {
-            XRLog.exception("Can't load default CSS from " + defaultStyleSheet + "." +
-                    "This file must be on your CLASSPATH. Please check before continuing.");
-            _defaultStylesheetError = true;
-        }
-
-        return stream;
+        return requireNonNull(getClass().getResource(defaultStyleSheet), () ->
+                "Can't load default CSS from " + defaultStyleSheet + "." +
+                        "This file must be on your CLASSPATH. Please check before continuing.");
     }
 
-    private Map getMetaInfo(org.w3c.dom.Document doc) {
-        if(this._metadata != null) {
-            return this._metadata;
-        }
-
-        Map metadata = new HashMap();
+    private Map<String, String> getMetaInfo(Document doc) {
+        Map<String, String> metadata = new HashMap<>();
 
         Element html = doc.getDocumentElement();
         Element head = findFirstChild(html, "head");
@@ -445,7 +326,7 @@ public class XhtmlCssOnlyNamespaceHandler extends NoNamespaceHandler {
                         String http_equiv = elem.getAttribute("http-equiv");
                         String content = elem.getAttribute("content");
 
-                        if(!http_equiv.equals("") && !content.equals("")) {
+                        if (!http_equiv.isEmpty() && !content.isEmpty()) {
                             metadata.put(http_equiv, content);
                         }
                     }
@@ -457,14 +338,16 @@ public class XhtmlCssOnlyNamespaceHandler extends NoNamespaceHandler {
         return metadata;
     }
 
-    public String getLang(org.w3c.dom.Element e) {
-        if(e == null) {
+    @Override
+    @CheckReturnValue
+    public String getLang(@Nullable Element e) {
+        if (e == null) {
             return "";
         }
         String lang = e.getAttribute("lang");
-        if("".equals(lang)) {
-            lang = (String) this.getMetaInfo(e.getOwnerDocument()).get("Content-Language");
-            if(lang == null) {
+        if (lang.isEmpty()) {
+            lang = getMetaInfo(e.getOwnerDocument()).get("Content-Language");
+            if (lang == null) {
                 lang = "";
             }
         }

@@ -19,56 +19,51 @@
  */
 package org.xhtmlrenderer.simple.extend.form;
 
-import javax.swing.JComponent;
-import javax.swing.JRadioButton;
-import javax.swing.JToggleButton;
-
 import org.w3c.dom.Element;
 import org.xhtmlrenderer.layout.LayoutContext;
 import org.xhtmlrenderer.render.BlockBox;
 import org.xhtmlrenderer.simple.extend.XhtmlForm;
 
-class RadioButtonField extends InputField {
-    public RadioButtonField(Element e, XhtmlForm form, LayoutContext context, BlockBox box) {
+import javax.swing.*;
+
+class RadioButtonField extends InputField<JToggleButton> {
+    RadioButtonField(Element e, XhtmlForm form, LayoutContext context, BlockBox box) {
         super(e, form, context, box);
     }
 
-    public JComponent create() {
+    @Override
+    public JToggleButton create() {
         JToggleButton radio = new JRadioButton();
 
         radio.setText("");
         radio.setOpaque(false);
-        
-        String groupName = null;
 
-        if (hasAttribute("name")) {
-            groupName = getAttribute("name");
-        }
+        String groupName = hasAttribute("name") ? getAttribute("name") : null;
 
         // Add to the group for mutual exclusivity
         getParentForm().addButtonToGroup(groupName, radio);
 
         return radio;
     }
-    
+
+    @Override
     protected FormFieldState loadOriginalState() {
         return FormFieldState.fromBoolean(
                 getAttribute("checked").equalsIgnoreCase("checked"));
     }
 
+    @Override
     protected void applyOriginalState() {
-        JToggleButton button = (JToggleButton) getComponent();
-        
+        JToggleButton button = component();
         button.setSelected(getOriginalState().isChecked());
     }
-    
+
+    @Override
     protected String[] getFieldValues() {
-        JToggleButton button = (JToggleButton) getComponent();
-        
+        JToggleButton button = component();
+
         if (button.isSelected()) {
-            return new String [] {
-                    hasAttribute("value") ? getAttribute("value") : "" 
-            };
+            return new String [] {getAttribute("value", "")};
         } else {
             return new String [] {};
         }

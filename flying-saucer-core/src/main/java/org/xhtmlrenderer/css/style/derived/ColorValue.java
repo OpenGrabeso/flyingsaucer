@@ -20,17 +20,19 @@
  */
 package org.xhtmlrenderer.css.style.derived;
 
+import org.jspecify.annotations.Nullable;
 import org.xhtmlrenderer.css.constants.CSSName;
 import org.xhtmlrenderer.css.parser.FSColor;
 import org.xhtmlrenderer.css.parser.PropertyValue;
 import org.xhtmlrenderer.css.style.DerivedValue;
 
 public class ColorValue extends DerivedValue {
-    private FSColor _color;
+    @Nullable
+    private final FSColor _color;
 
     public ColorValue(CSSName name, PropertyValue value) {
         super(name, value.getPrimitiveType(), value.getCssText(), value.getCssText());
-        
+
         _color = value.getFSColor();
     }
 
@@ -39,7 +41,9 @@ public class ColorValue extends DerivedValue {
      *
      * @return The rGBColorValue value
      */
+    @Nullable
+    @Override
     public FSColor asColor() {
         return _color;
-    }   
+    }
 }

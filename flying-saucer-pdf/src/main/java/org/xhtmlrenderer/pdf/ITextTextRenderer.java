@@ -19,95 +19,91 @@
  */
 package org.xhtmlrenderer.pdf;
 
-import java.awt.Rectangle;
-
+import org.openpdf.text.pdf.BaseFont;
 import org.xhtmlrenderer.extend.FSGlyphVector;
-import org.xhtmlrenderer.extend.FontContext;
-import org.xhtmlrenderer.extend.OutputDevice;
 import org.xhtmlrenderer.extend.TextRenderer;
-import org.xhtmlrenderer.pdf.ITextFontResolver.FontDescription;
-import org.xhtmlrenderer.render.FSFont;
 import org.xhtmlrenderer.render.FSFontMetrics;
 import org.xhtmlrenderer.render.JustificationInfo;
 
-import com.lowagie.text.pdf.BaseFont;
+import java.awt.*;
 
-public class ITextTextRenderer implements TextRenderer {
-    private static float TEXT_MEASURING_DELTA = 0.01f;
-    
-    public void setup(FontContext context) {
+public class ITextTextRenderer implements TextRenderer<ITextOutputDevice, ITextFontContext, ITextFSFont> {
+    private static final float TEXT_MEASURING_DELTA = 0.01f;
+
+    @Override
+    public void setup(ITextFontContext context) {
     }
 
-    public void drawString(OutputDevice outputDevice, String string, float x, float y) {
-        ((ITextOutputDevice)outputDevice).drawString(string, x, y, null);
-    }
-    
-    public void drawString(
-            OutputDevice outputDevice, String string, float x, float y, JustificationInfo info) {
-        ((ITextOutputDevice)outputDevice).drawString(string, x, y, info);
+    @Override
+    public void drawString(ITextOutputDevice outputDevice, String string, float x, float y) {
+        outputDevice.drawString(string, x, y, null);
     }
 
-    public FSFontMetrics getFSFontMetrics(FontContext context, FSFont font, String string) {
-        FontDescription descr = ((ITextFSFont)font).getFontDescription();
-        BaseFont bf = descr.getFont();
+    @Override
+    public void drawString(ITextOutputDevice outputDevice, String string, float x, float y, JustificationInfo info) {
+        outputDevice.drawString(string, x, y, info);
+    }
+
+    @Override
+    public FSFontMetrics getFSFontMetrics(ITextFontContext context, ITextFSFont font, String string) {
+        FontDescription description = font.getFontDescription();
+        BaseFont bf = description.getFont();
         float size = font.getSize2D();
-        ITextFSFontMetrics result = new ITextFSFontMetrics();
-        result.setAscent(bf.getFontDescriptor(BaseFont.BBOXURY, size));
-        result.setDescent(-bf.getFontDescriptor(BaseFont.BBOXLLY, size));
-        
-        result.setStrikethroughOffset(-descr.getYStrikeoutPosition() / 1000f * size);
-        if (descr.getYStrikeoutSize() != 0) {
-            result.setStrikethroughThickness(descr.getYStrikeoutSize() / 1000f * size);
-        } else {
-            result.setStrikethroughThickness(size / 12.0f);
-        }
-        
-        result.setUnderlineOffset(-descr.getUnderlinePosition() / 1000f * size);
-        result.setUnderlineThickness(descr.getUnderlineThickness() / 1000f * size);
-        
-        return result;
+        float strikethroughThickness = description.getYStrikeoutSize() != 0 ?
+                description.getYStrikeoutSize() / 1000.0f * size :
+                size / 12.0f;
+
+        return new ITextFSFontMetrics(
+                bf.getFontDescriptor(BaseFont.BBOXURY, size),
+                -bf.getFontDescriptor(BaseFont.BBOXLLY, size),
+                -description.getYStrikeoutPosition() / 1000.0f * size,
+                strikethroughThickness,
+                -description.getUnderlinePosition() / 1000.0f * size,
+                description.getUnderlineThickness() / 1000.0f * size
+        );
     }
 
-    public int getWidth(FontContext context, FSFont font, String string) {
-        BaseFont bf = ((ITextFSFont)font).getFontDescription().getFont();
+    @Override
+    public int getWidth(ITextFontContext context, ITextFSFont font, String string) {
+        BaseFont bf = font.getFontDescription().getFont();
         float result = bf.getWidthPoint(string, font.getSize2D());
         if (result - Math.floor(result) < TEXT_MEASURING_DELTA) {
             return (int)result;
         } else {
-            return (int)Math.ceil(result); 
+            return (int)Math.ceil(result);
         }
     }
 
+    @Override
     public void setFontScale(float scale) {
     }
 
+    @Override
     public float getFontScale() {
         return 1.0f;
     }
 
+    @Override
     public void setSmoothingThreshold(float fontsize) {
     }
 
-    public int getSmoothingLevel() {
-        return 0;
+    @Override
+    public Rectangle getGlyphBounds(ITextOutputDevice outputDevice, ITextFSFont font, FSGlyphVector fsGlyphVector, int index, float x, float y) {
+        throw new UnsupportedOperationException("Unsupported operation: getGlyphBounds");
     }
 
-    public void setSmoothingLevel(int level) {
+    @Override
+    public float[] getGlyphPositions(ITextOutputDevice outputDevice, ITextFSFont font, FSGlyphVector fsGlyphVector) {
+        throw new UnsupportedOperationException("Unsupported operation: getGlyphPositions");
     }
 
-    public Rectangle getGlyphBounds(OutputDevice outputDevice, FSFont font, FSGlyphVector fsGlyphVector, int index, float x, float y) {
-        throw new UnsupportedOperationException();
+    @Override
+    public FSGlyphVector getGlyphVector(ITextOutputDevice outputDevice, ITextFSFont font, String string) {
+        throw new UnsupportedOperationException("Unsupported operation: getGlyphVector");
     }
 
-    public float[] getGlyphPositions(OutputDevice outputDevice, FSFont font, FSGlyphVector fsGlyphVector) {
-        throw new UnsupportedOperationException();
-    }
-
-    public FSGlyphVector getGlyphVector(OutputDevice outputDevice, FSFont font, String string) {
-        throw new UnsupportedOperationException();
-    }
-
-    public void drawGlyphVector(OutputDevice outputDevice, FSGlyphVector vector, float x, float y) {
-        throw new UnsupportedOperationException();
+    @Override
+    public void drawGlyphVector(ITextOutputDevice outputDevice, FSGlyphVector vector, float x, float y) {
+        throw new UnsupportedOperationException("Unsupported operation: drawGlyphVector");
     }
 }

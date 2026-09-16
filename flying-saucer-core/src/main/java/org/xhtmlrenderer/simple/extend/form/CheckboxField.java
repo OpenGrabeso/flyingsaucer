@@ -19,21 +19,20 @@
  */
 package org.xhtmlrenderer.simple.extend.form;
 
-import javax.swing.JCheckBox;
-import javax.swing.JComponent;
-import javax.swing.JToggleButton;
-
 import org.w3c.dom.Element;
 import org.xhtmlrenderer.layout.LayoutContext;
 import org.xhtmlrenderer.render.BlockBox;
 import org.xhtmlrenderer.simple.extend.XhtmlForm;
 
-class CheckboxField extends InputField {
-    public CheckboxField(Element e, XhtmlForm form, LayoutContext context, BlockBox box) {
+import javax.swing.*;
+
+class CheckboxField extends InputField<JCheckBox> {
+    CheckboxField(Element e, XhtmlForm form, LayoutContext context, BlockBox box) {
         super(e, form, context, box);
     }
 
-    public JComponent create() {
+    @Override
+    public JCheckBox create() {
         JCheckBox checkbox = new JCheckBox();
 
         checkbox.setText("");
@@ -41,27 +40,27 @@ class CheckboxField extends InputField {
 
         return checkbox;
     }
-    
+
+    @Override
     protected FormFieldState loadOriginalState() {
         return FormFieldState.fromBoolean(
-                getAttribute("checked").equalsIgnoreCase("checked"));
+            getAttribute("checked").equalsIgnoreCase("checked"));
     }
-    
+
+    @Override
     protected void applyOriginalState() {
-        JToggleButton button = (JToggleButton) getComponent();
-        
+        JToggleButton button = component();
         button.setSelected(getOriginalState().isChecked());
     }
-    
+
+    @Override
     protected String[] getFieldValues() {
-        JToggleButton button = (JToggleButton) getComponent();
-        
+        JToggleButton button = component();
+
         if (button.isSelected()) {
-            return new String [] {
-                    hasAttribute("value") ? getAttribute("value") : "on"
-            };
+            return new String[]{getAttribute("value", "on")};
         } else {
-            return new String[] {};
+            return new String[]{};
         }
     }
 }

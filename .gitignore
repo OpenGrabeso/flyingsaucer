@@ -2,11 +2,12 @@ build
 *.iml
 **/**.iml
 *.ipr
-.idea
 dist
 target
 **/*.releaseBackup
 *.releaseBackup
+**/*.versionsBackup
+*.versionsBackup
 release.properties
 */.classpath
 */.project
@@ -14,5 +15,5 @@ release.properties
 */bin
 .project
 .settings
-.DS_Store
 tags
+/.claude/settings.local.json

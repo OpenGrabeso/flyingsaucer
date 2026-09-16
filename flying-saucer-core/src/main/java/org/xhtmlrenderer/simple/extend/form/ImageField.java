@@ -19,16 +19,7 @@
  */
 package org.xhtmlrenderer.simple.extend.form;
 
-import java.awt.*;
-import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
-
-import javax.swing.BorderFactory;
-import javax.swing.ImageIcon;
-import javax.swing.JButton;
-import javax.swing.JComponent;
-import javax.swing.plaf.basic.BasicButtonUI;
-
+import org.jspecify.annotations.Nullable;
 import org.w3c.dom.Element;
 import org.xhtmlrenderer.css.constants.CSSName;
 import org.xhtmlrenderer.css.style.CalculatedStyle;
@@ -41,34 +32,33 @@ import org.xhtmlrenderer.simple.extend.XhtmlForm;
 import org.xhtmlrenderer.swing.AWTFSImage;
 import org.xhtmlrenderer.util.XRLog;
 
-class ImageField extends InputField {
-    public ImageField(Element e, XhtmlForm form, LayoutContext context, BlockBox box) {
+import javax.swing.*;
+import javax.swing.plaf.basic.BasicButtonUI;
+import java.awt.*;
+
+class ImageField extends InputField<JButton> {
+    ImageField(Element e, XhtmlForm form, LayoutContext context, BlockBox box) {
         super(e, form, context, box);
     }
 
-    public JComponent create() {
+    @Override
+    public JButton create() {
+        Image image = getImage();
+
         JButton button;
-        Image image = null;
-
-        if (hasAttribute("src")) {
-            FSImage fsImage = getUserAgentCallback().getImageResource(getAttribute("src")).getImage();
-
-            if (fsImage != null) {
-                image = ((AWTFSImage) fsImage).getImage();
-            }
-        }
-
         if (image == null) {
             button = new JButton("Image unreachable. " + getAttribute("alt"));
         } else {
             final ImageIcon imgIcon = new ImageIcon(image, getAttribute("alt"));
             final Image img = imgIcon.getImage();
             button = new JButton() {
+                @Override
                 protected void paintComponent(Graphics g) {
                     super.paintComponent(g);
                     g.drawImage(img, 0, 0, getWidth(), getHeight(), null);
                 }
 
+                @Override
                 public Dimension getPreferredSize() {
                     return new Dimension(imgIcon.getIconWidth(), imgIcon.getIconHeight());
                 }
@@ -83,22 +73,30 @@ class ImageField extends InputField {
 
         FSDerivedValue widthValue = style.valueByName(CSSName.WIDTH);
         if (widthValue instanceof LengthValue) {
-            intrinsicWidth = new Integer(getBox().getContentWidth());
+            intrinsicWidth = getBox().getContentWidth();
         }
 
         FSDerivedValue heightValue = style.valueByName(CSSName.HEIGHT);
         if (heightValue instanceof LengthValue) {
-            intrinsicHeight = new Integer(getBox().getHeight());
+            intrinsicHeight = getBox().getHeight();
         }
 
-        button.addActionListener(new ActionListener() {
-            public void actionPerformed(ActionEvent event) {
-                XRLog.layout("Image pressed: Submit");
-
-                getParentForm().submit(getComponent());
-            }
+        button.addActionListener(event -> {
+            XRLog.layout("Image pressed: Submit");
+            getParentForm().submit(component());
         });
 
         return button;
+    }
+
+    @Nullable
+    private Image getImage() {
+        if (hasAttribute("src")) {
+            FSImage fsImage = getUserAgentCallback().getImageResource(getAttribute("src")).getImage();
+            if (fsImage != null) {
+                return ((AWTFSImage) fsImage).getImage();
+            }
+        }
+        return null;
     }
 }

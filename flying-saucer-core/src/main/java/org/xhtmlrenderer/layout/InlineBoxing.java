@@ -20,16 +20,14 @@
  */
 package org.xhtmlrenderer.layout;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
-
+import com.google.errorprone.annotations.CheckReturnValue;
+import org.jspecify.annotations.Nullable;
 import org.xhtmlrenderer.css.constants.CSSName;
 import org.xhtmlrenderer.css.constants.IdentValue;
 import org.xhtmlrenderer.css.style.CalculatedStyle;
+import org.xhtmlrenderer.css.style.CalculatedStyle.Edge;
 import org.xhtmlrenderer.css.style.CssContext;
+import org.xhtmlrenderer.css.style.FSDerivedValue;
 import org.xhtmlrenderer.css.style.derived.BorderPropertySet;
 import org.xhtmlrenderer.css.style.derived.RectPropertySet;
 import org.xhtmlrenderer.layout.breaker.Breaker;
@@ -39,6 +37,7 @@ import org.xhtmlrenderer.render.Box;
 import org.xhtmlrenderer.render.FSFontMetrics;
 import org.xhtmlrenderer.render.FloatDistances;
 import org.xhtmlrenderer.render.InlineBox;
+import org.xhtmlrenderer.render.InlineChild;
 import org.xhtmlrenderer.render.InlineLayoutBox;
 import org.xhtmlrenderer.render.InlineText;
 import org.xhtmlrenderer.render.LineBox;
@@ -46,6 +45,13 @@ import org.xhtmlrenderer.render.MarkerData;
 import org.xhtmlrenderer.render.StrutMetrics;
 import org.xhtmlrenderer.render.TextDecoration;
 import org.xhtmlrenderer.util.XRRuntimeException;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static java.util.Collections.emptyList;
 
 /**
  * This class is responsible for flowing inline content into lines.  Block
@@ -64,28 +70,27 @@ public class InlineBoxing {
         int remainingWidth = maxAvailableWidth;
 
         LineBox currentLine = newLine(c, initialY, box);
-        LineBox previousLine = null;
 
         InlineLayoutBox currentIB = null;
-        InlineLayoutBox previousIB = null;
+        InlineLayoutBox previousIB;
 
         int contentStart = 0;
 
-        List openInlineBoxes = null;
+        List<InlineBox> openInlineBoxes = null;
 
-        Map iBMap = new HashMap();
+        Map<InlineBox, InlineLayoutBox> iBMap = new HashMap<>();
 
-        if (box instanceof AnonymousBlockBox) {
-            openInlineBoxes = ((AnonymousBlockBox)box).getOpenInlineBoxes();
+        if (box instanceof AnonymousBlockBox anonymousBlockBox) {
+            openInlineBoxes = anonymousBlockBox.getOpenInlineBoxes();
             if (openInlineBoxes != null) {
-                openInlineBoxes = new ArrayList(openInlineBoxes);
+                openInlineBoxes = new ArrayList<>(openInlineBoxes);
                 currentIB = addOpenInlineBoxes(
                         c, currentLine, openInlineBoxes, maxAvailableWidth, iBMap);
             }
         }
 
         if (openInlineBoxes == null) {
-            openInlineBoxes = new ArrayList();
+            openInlineBoxes = new ArrayList<>();
         }
 
         remainingWidth -= c.getBlockFormattingContext().getFloatDistance(c, currentLine, remainingWidth);
@@ -103,12 +108,12 @@ public class InlineBoxing {
         }
         c.setCurrentMarkerData(null);
 
-        List pendingFloats = new ArrayList();
+        List<FloatLayoutResult> pendingFloats = new ArrayList<>();
         int pendingLeftMBP = 0;
         int pendingRightMBP = 0;
 
         boolean hasFirstLinePEs = false;
-        List pendingInlineLayers = new ArrayList();
+        List<Layer> pendingInlineLayers = new ArrayList<>();
 
         if (c.getFirstLinesTracker().hasStyles()) {
             box.styleText(c, c.getFirstLinesTracker().deriveAll(box.getStyle()));
@@ -117,14 +122,11 @@ public class InlineBoxing {
 
         boolean needFirstLetter = c.getFirstLettersTracker().hasStyles();
         boolean zeroWidthInlineBlock = false;
-
         int lineOffset = 0;
 
-        for (Iterator i = box.getInlineContent().iterator(); i.hasNext(); ) {
-            Styleable node = (Styleable)i.next();
-
+        for (Styleable node : box.getInlineContent()) {
             if (node.getStyle().isInline()) {
-                InlineBox iB = (InlineBox)node;
+                InlineBox iB = (InlineBox) node;
 
                 CalculatedStyle style = iB.getStyle();
                 if (iB.isStartsHere()) {
@@ -153,17 +155,14 @@ public class InlineBoxing {
 
                     //To break the line well, assume we don't just want to paint padding on next line
                     pendingLeftMBP += style.getMarginBorderPadding(
-                            c, maxAvailableWidth, CalculatedStyle.LEFT);
+                            c, maxAvailableWidth, Edge.LEFT);
                     pendingRightMBP += style.getMarginBorderPadding(
-                            c, maxAvailableWidth, CalculatedStyle.RIGHT);
+                            c, maxAvailableWidth, Edge.RIGHT);
                 }
 
-                LineBreakContext lbContext = new LineBreakContext();
-                lbContext.setMaster(iB.getText());
-                lbContext.setTextNode(iB.getTextNode());
-                if (iB.isDynamicFunction()) {
-                    lbContext.setMaster(iB.getContentFunction().getLayoutReplacementText());
-                }
+                String master = iB.isDynamicFunction() ?
+                        iB.getContentFunction().getLayoutReplacementText() : iB.getText();
+                LineBreakContext lbContext = new LineBreakContext(master, iB.getTextNode());
 
                 int q = 0;
                 do {
@@ -189,27 +188,27 @@ public class InlineBoxing {
 
                     zeroWidthInlineBlock = false;
 
-                    if (lbContext.getStartSubstring().length() == 0) {
+                    if (lbContext.getStartSubstring().isEmpty()) {
                         break;
                     }
 
                     if (needFirstLetter && !lbContext.isFinished()) {
                         InlineLayoutBox firstLetter =
-                            addFirstLetterBox(c, currentLine, currentIB, lbContext,
-                                    maxAvailableWidth, remainingWidth);
+                                addFirstLetterBox(c, currentLine, currentIB, lbContext,
+                                        maxAvailableWidth, remainingWidth);
                         remainingWidth -= firstLetter.getInlineWidth();
 
                         if (currentIB.isStartsHere()) {
                             pendingLeftMBP -= currentIB.getStyle().getMarginBorderPadding(
-                                    c, maxAvailableWidth, CalculatedStyle.LEFT);
+                                    c, maxAvailableWidth, Edge.LEFT);
                         }
 
                         needFirstLetter = false;
                     } else {
                         lbContext.saveEnd();
                         InlineText inlineText = layoutText(
-                                c, iB.getStyle(), remainingWidth - fit, lbContext, false);
-                        if (lbContext.isUnbreakable() && ! currentLine.isContainsContent()) {
+                                c, iB.getStyle(), remainingWidth - fit, maxAvailableWidth, lbContext, false);
+                        if (lbContext.isUnbreakable() && !currentLine.isContainsContent()) {
                             int delta = c.getBlockFormattingContext().getNextLineBoxDelta(c, currentLine, maxAvailableWidth);
                             if (delta > 0) {
                                 currentLine.setY(currentLine.getY() + delta);
@@ -222,7 +221,7 @@ public class InlineBoxing {
                         }
 
                         if (!lbContext.isUnbreakable() ||
-                                (lbContext.isUnbreakable() && ! currentLine.isContainsContent())) {
+                            lbContext.isUnbreakable() && !currentLine.isContainsContent()) {
                             if (iB.isDynamicFunction()) {
                                 inlineText.setFunctionData(new FunctionData(
                                         iB.getContentFunction(), iB.getFunction()));
@@ -236,8 +235,8 @@ public class InlineBoxing {
 
                             if (currentIB.isStartsHere()) {
                                 int marginBorderPadding =
-                                    currentIB.getStyle().getMarginBorderPadding(
-                                        c, maxAvailableWidth, CalculatedStyle.LEFT);
+                                        currentIB.getStyle().getMarginBorderPadding(
+                                                c, maxAvailableWidth, Edge.LEFT);
                                 pendingLeftMBP -= marginBorderPadding;
                                 remainingWidth -= marginBorderPadding;
                             }
@@ -247,9 +246,9 @@ public class InlineBoxing {
                     }
 
                     if (lbContext.isNeedsNewLine()) {
-                    	if (iB.getStyle().isTextJustify()) {
-                    		currentLine.trimTrailingSpace(c);
-                    	}
+                        if (iB.getStyle().isTextJustify()) {
+                            currentLine.trimTrailingSpace(c);
+                        }
                         saveLine(currentLine, c, box, minimumLineHeight,
                                 maxAvailableWidth, pendingFloats,
                                 hasFirstLinePEs, pendingInlineLayers, markerData,
@@ -263,12 +262,10 @@ public class InlineBoxing {
                         if (lbContext.isEndsOnNL()) {
                             currentLine.setEndsOnNL(true);
                         }
-                        previousLine = currentLine;
+                        LineBox previousLine = currentLine;
                         currentLine = newLine(c, previousLine, box);
                         currentIB = addOpenInlineBoxes(
-                                c, currentLine, openInlineBoxes,  maxAvailableWidth, iBMap);
-                        previousIB = currentIB.getParent() instanceof LineBox ?
-                                null : (InlineLayoutBox) currentIB.getParent();
+                                c, currentLine, openInlineBoxes, maxAvailableWidth, iBMap);
                         remainingWidth = maxAvailableWidth;
                         remainingWidth -= c.getBlockFormattingContext().getFloatDistance(c, currentLine, remainingWidth);
                     }
@@ -276,7 +273,7 @@ public class InlineBoxing {
 
                 if (iB.isEndsHere()) {
                     int rightMBP = style.getMarginBorderPadding(
-                            c, maxAvailableWidth, CalculatedStyle.RIGHT);
+                            c, maxAvailableWidth, Edge.RIGHT);
 
                     pendingRightMBP -= rightMBP;
                     remainingWidth -= rightMBP;
@@ -293,73 +290,70 @@ public class InlineBoxing {
                     currentIB.setEndsHere(true);
 
                     if (currentIB.getStyle().requiresLayer()) {
-                        if (! currentIB.isPending() && (currentIB.getElement() == null ||
+                        if (!currentIB.isPending() && (currentIB.getElement() == null ||
                                 currentIB.getElement() != c.getLayer().getMaster().getElement())) {
                             throw new RuntimeException("internal error");
                         }
-                        if (! currentIB.isPending()) {
+                        if (!currentIB.isPending()) {
                             c.getLayer().setEnd(currentIB);
                             c.popLayer();
                             pendingInlineLayers.add(currentIB.getContainingLayer());
                         }
                     }
 
-                    previousIB = currentIB;
                     currentIB = currentIB.getParent() instanceof LineBox ?
                             null : (InlineLayoutBox) currentIB.getParent();
                 }
             } else {
-               BlockBox child = (BlockBox)node;
+                BlockBox child = (BlockBox) node;
 
-               if (child.getStyle().isNonFlowContent()) {
-                   remainingWidth -= processOutOfFlowContent(
-                           c, currentLine, child, remainingWidth, pendingFloats);
-               } else if (child.getStyle().isInlineBlock() || child.getStyle().isInlineTable()) {
-                   layoutInlineBlockContent(c, box, child, initialY);
+                if (child.getStyle().isNonFlowContent()) {
+                    remainingWidth -= processOutOfFlowContent(
+                            c, currentLine, child, remainingWidth, pendingFloats);
+                } else if (child.getStyle().isInlineBlock() || child.getStyle().isInlineTable()) {
+                    layoutInlineBlockContent(c, box, child, initialY);
 
-                   if (child.getWidth() > remainingWidth && currentLine.isContainsContent()) {
-                       saveLine(currentLine, c, box, minimumLineHeight,
-                               maxAvailableWidth, pendingFloats,  hasFirstLinePEs,
-                               pendingInlineLayers, markerData, contentStart,
-                               isAlwaysBreak(c, box, breakAtLine, lineOffset));
-                       lineOffset++;
-                       markerData = null;
-                       contentStart = 0;
-                       previousLine = currentLine;
-                       currentLine = newLine(c, previousLine, box);
-                       currentIB = addOpenInlineBoxes(
-                               c, currentLine, openInlineBoxes, maxAvailableWidth, iBMap);
-                       previousIB = currentIB == null || currentIB.getParent() instanceof LineBox ?
-                               null : (InlineLayoutBox) currentIB.getParent();
-                       remainingWidth = maxAvailableWidth;
-                       remainingWidth -= c.getBlockFormattingContext().getFloatDistance(c, currentLine, remainingWidth);
+                    if (child.getWidth() > remainingWidth && currentLine.isContainsContent()) {
+                        saveLine(currentLine, c, box, minimumLineHeight,
+                                maxAvailableWidth, pendingFloats, hasFirstLinePEs,
+                                pendingInlineLayers, markerData, contentStart,
+                                isAlwaysBreak(c, box, breakAtLine, lineOffset));
+                        lineOffset++;
+                        markerData = null;
+                        contentStart = 0;
+                        LineBox previousLine = currentLine;
+                        currentLine = newLine(c, previousLine, box);
+                        currentIB = addOpenInlineBoxes(
+                                c, currentLine, openInlineBoxes, maxAvailableWidth, iBMap);
+                        remainingWidth = maxAvailableWidth;
+                        remainingWidth -= c.getBlockFormattingContext().getFloatDistance(c, currentLine, remainingWidth);
 
-                       child.reset(c);
-                       layoutInlineBlockContent(c, box, child, initialY);
-                   }
+                        child.reset(c);
+                        layoutInlineBlockContent(c, box, child, initialY);
+                    }
 
-                   if (currentIB == null) {
-                       currentLine.addChildForLayout(c, child);
-                   } else {
-                       currentIB.addInlineChild(c, child);
-                   }
+                    if (currentIB == null) {
+                        currentLine.addChildForLayout(c, child);
+                    } else {
+                        currentIB.addInlineChild(c, child);
+                    }
 
-                   currentLine.setContainsContent(true);
-                   currentLine.setContainsBlockLevelContent(true);
+                    currentLine.setContainsContent(true);
+                    currentLine.setContainsBlockLevelContent(true);
 
-                   remainingWidth -= child.getWidth();
+                    remainingWidth -= child.getWidth();
 
-                   if (currentIB != null && currentIB.isStartsHere()) {
-                       pendingLeftMBP -= currentIB.getStyle().getMarginBorderPadding(
-                               c, maxAvailableWidth, CalculatedStyle.LEFT);
-                   }
+                    if (currentIB != null && currentIB.isStartsHere()) {
+                        pendingLeftMBP -= currentIB.getStyle().getMarginBorderPadding(
+                                c, maxAvailableWidth, Edge.LEFT);
+                    }
 
-                   needFirstLetter = false;
+                    needFirstLetter = false;
 
-                   if (child.getWidth() == 0) {
-                       zeroWidthInlineBlock = true;
-                   }
-               }
+                    if (child.getWidth() == 0) {
+                        zeroWidthInlineBlock = true;
+                    }
+                }
             }
         }
 
@@ -371,7 +365,6 @@ public class InlineBoxing {
         if (currentLine.isFirstLine() && currentLine.getHeight() == 0 && markerData != null) {
             c.setCurrentMarkerData(markerData);
         }
-        markerData = null;
 
         box.setContentWidth(maxAvailableWidth);
         box.setHeight(currentLine.getY() + currentLine.getHeight());
@@ -400,7 +393,7 @@ public class InlineBoxing {
         currentIB.addInlineChild(c, iB);
         current.setContainsContent(true);
 
-        InlineText text = layoutText(c, iB.getStyle(), remainingWidth, lbContext, true);
+        InlineText text = layoutText(c, iB.getStyle(), remainingWidth, maxAvailableWidth, lbContext, true);
         iB.addInlineChild(c, text);
         iB.setInlineWidth(text.getWidth());
 
@@ -426,15 +419,14 @@ public class InlineBoxing {
 
         InlineLayoutBox currentIB = null;
 
-        if (current instanceof InlineLayoutBox) {
-            currentIB = (InlineLayoutBox)current;
+        if (current instanceof InlineLayoutBox inlineLayoutBox) {
+            currentIB = inlineLayoutBox;
             x += currentIB.getLeftMarginBorderPadding(c);
         }
 
         for (int i = 0; i < current.getChildCount(); i++) {
             Box b = current.getChild(i);
-            if (b instanceof InlineLayoutBox) {
-                InlineLayoutBox iB = (InlineLayoutBox) current.getChild(i);
+            if (b instanceof InlineLayoutBox iB) {
                 iB.setX(x);
                 x += positionHorizontally(c, iB, x);
             } else {
@@ -457,19 +449,21 @@ public class InlineBoxing {
         x += current.getLeftMarginBorderPadding(c);
 
         for (int i = 0; i < current.getInlineChildCount(); i++) {
-            Object child = current.getInlineChild(i);
-            if (child instanceof InlineLayoutBox) {
-                InlineLayoutBox iB = (InlineLayoutBox) child;
-                iB.setX(x);
-                x += positionHorizontally(c, iB, x);
-            } else if (child instanceof InlineText) {
-                InlineText iT = (InlineText) child;
-                iT.setX(x - start);
-                x += iT.getWidth();
-            } else if (child instanceof Box) {
-                Box b = (Box) child;
-                b.setX(x);
-                x += b.getWidth();
+            InlineChild child = current.getInlineChild(i);
+            switch (child) {
+                case InlineLayoutBox iB -> {
+                    iB.setX(x);
+                    x += positionHorizontally(c, iB, x);
+                }
+                case InlineText iT -> {
+                    iT.setX(x - start);
+                    x += iT.getWidth();
+                }
+                case BlockBox b -> {
+                    b.setX(x);
+                    x += b.getWidth();
+                }
+                default -> throw new IllegalStateException("Unexpected inline child: " + child);
             }
         }
 
@@ -489,20 +483,16 @@ public class InlineBoxing {
     }
 
     private static void positionVertically(
-            LayoutContext c, Box container, LineBox current, MarkerData markerData) {
-        if (current.getChildCount() == 0 || ! current.isContainsVisibleContent()) {
+            LayoutContext c, Box container, LineBox current, @Nullable MarkerData markerData) {
+        if (current.getChildCount() == 0 || !current.isContainsVisibleContent()) {
             current.setHeight(0);
         } else {
             FSFontMetrics strutM = container.getStyle().getFSFontMetrics(c);
-            VerticalAlignContext vaContext = new VerticalAlignContext();
             InlineBoxMeasurements measurements = getInitialMeasurements(c, container, strutM);
-            vaContext.setInitialMeasurements(measurements);
+            VerticalAlignContext vaContext = new VerticalAlignContext(measurements);
 
-            List lBDecorations = calculateTextDecorations(
-                    container, measurements.getBaseline(), strutM);
-            if (lBDecorations != null) {
-                current.setTextDecorations(lBDecorations);
-            }
+            List<TextDecoration> lBDecorations = calculateTextDecorations(c, container, measurements.getBaseline(), strutM);
+            current.setTextDecorations(lBDecorations);
 
             for (int i = 0; i < current.getChildCount(); i++) {
                 Box child = current.getChild(i);
@@ -518,11 +508,8 @@ public class InlineBoxing {
 
             if (vaContext.getInlineTop() < 0) {
                 moveLineContents(current, -vaContext.getInlineTop());
-                if (lBDecorations != null) {
-                    for (Iterator i = lBDecorations.iterator(); i.hasNext(); ) {
-                        TextDecoration lBDecoration = (TextDecoration)i.next();
-                        lBDecoration.setOffset(lBDecoration.getOffset() - vaContext.getInlineTop());
-                    }
+                for (TextDecoration lBDecoration : lBDecorations) {
+                    lBDecoration.setOffset(lBDecoration.getOffset() - vaContext.getInlineTop());
                 }
                 paintingTop -= vaContext.getInlineTop();
                 paintingBottom -= vaContext.getInlineTop();
@@ -553,9 +540,8 @@ public class InlineBoxing {
     private static void positionInlineBlockVertically(
             LayoutContext c, VerticalAlignContext vaContext, BlockBox inlineBlock) {
         int baseline = inlineBlock.calcInlineBaseline(c);
-        int ascent = baseline;
         int descent = inlineBlock.getHeight() - baseline;
-        alignInlineContent(c, inlineBlock, ascent, descent, vaContext);
+        alignInlineContent(c, inlineBlock, baseline, descent, vaContext);
 
         vaContext.updateInlineTop(inlineBlock.getY());
         vaContext.updatePaintingTop(inlineBlock.getY());
@@ -568,20 +554,20 @@ public class InlineBoxing {
         for (int i = 0; i < current.getChildCount(); i++) {
             Box child = current.getChild(i);
             child.setY(child.getY() + ty);
-            if (child instanceof InlineLayoutBox) {
-                moveInlineContents((InlineLayoutBox) child, ty);
+            if (child instanceof InlineLayoutBox inlineLayoutBox) {
+                moveInlineContents(inlineLayoutBox, ty);
             }
         }
     }
 
     private static void moveInlineContents(InlineLayoutBox box, int ty) {
         for (int i = 0; i < box.getInlineChildCount(); i++) {
-            Object obj = box.getInlineChild(i);
-            if (obj instanceof Box) {
-                ((Box) obj).setY(((Box) obj).getY() + ty);
+            InlineChild obj = box.getInlineChild(i);
+            if (obj instanceof Box childBox) {
+                childBox.setY(childBox.getY() + ty);
 
-                if (obj instanceof InlineLayoutBox) {
-                    moveInlineContents((InlineLayoutBox) obj, ty);
+                if (obj instanceof InlineLayoutBox inlineLayoutBox) {
+                    moveInlineContents(inlineLayoutBox, ty);
                 }
             }
         }
@@ -594,7 +580,7 @@ public class InlineBoxing {
         CalculatedStyle style = iB.getStyle();
         float lineHeight = style.getLineHeight(c);
 
-        int halfLeading = Math.round((lineHeight - iB.getStyle().getFont(c).size) / 2);
+        int halfLeading = Math.round((lineHeight - iB.getStyle().getFont(c).size()) / 2);
         if (halfLeading > 0) {
             halfLeading = Math.round((lineHeight -
                     (fm.getDescent() + fm.getAscent())) / 2);
@@ -603,81 +589,109 @@ public class InlineBoxing {
         iB.setBaseline(Math.round(fm.getAscent()));
 
         alignInlineContent(c, iB, fm.getAscent(), fm.getDescent(), vaContext);
-        List decorations = calculateTextDecorations(iB, iB.getBaseline(), fm);
-        if (decorations != null) {
-            iB.setTextDecorations(decorations);
-        }
-
-        InlineBoxMeasurements result = new InlineBoxMeasurements();
-        result.setBaseline(iB.getY() + iB.getBaseline());
-        result.setInlineTop(iB.getY() - halfLeading);
-        result.setInlineBottom(Math.round(result.getInlineTop() + lineHeight));
-        result.setTextTop(iB.getY());
-        result.setTextBottom((int) (result.getBaseline() + fm.getDescent()));
+        List<TextDecoration> decorations = calculateTextDecorations(c, iB, iB.getBaseline(), fm);
+        iB.setTextDecorations(decorations);
 
         RectPropertySet padding = iB.getPadding(c);
         BorderPropertySet border = iB.getBorder(c);
 
-        result.setPaintingTop((int)Math.floor(iB.getY() - border.top() - padding.top()));
-        result.setPaintingBottom((int)Math.ceil(iB.getY() +
-                fm.getAscent() + fm.getDescent() +
-                border.bottom() + padding.bottom()));
+        int baseline = iB.getY() + iB.getBaseline();
+        int inlineTop = iB.getY() - halfLeading;
 
+        return new InlineBoxMeasurements(
+                baseline,
+                iB.getY(), (int) (baseline + fm.getDescent()),
+                inlineTop, Math.round(inlineTop + lineHeight),
+                (int) Math.floor(iB.getY() - border.top() - padding.top()),
+                (int) Math.ceil(iB.getY() +
+                        fm.getAscent() + fm.getDescent() +
+                        border.bottom() + padding.bottom())
+        );
+    }
+
+    @CheckReturnValue
+    public static List<TextDecoration> calculateTextDecorations(LayoutContext c, Box box, int baseline, FSFontMetrics fm) {
+        List<FSDerivedValue> idents = box.getStyle().getTextDecorations();
+        if (idents == null) {
+            return emptyList();
+        }
+
+        List<TextDecoration> result = new ArrayList<>(idents.size());
+        if (idents.contains(IdentValue.UNDERLINE)) {
+            TextDecoration decoration = calculateTextDecoration(c, box, baseline, fm);
+            result.add(decoration);
+        }
+
+        if (idents.contains(IdentValue.LINE_THROUGH)) {
+            TextDecoration decoration = new TextDecoration(IdentValue.LINE_THROUGH);
+            decoration.setOffset(Math.round(baseline + fm.getStrikethroughOffset()));
+            decoration.setThickness(Math.round(fm.getStrikethroughThickness()));
+            result.add(decoration);
+        }
+
+        if (idents.contains(IdentValue.OVERLINE)) {
+            TextDecoration decoration = new TextDecoration(IdentValue.OVERLINE);
+            decoration.setOffset(0);
+            decoration.setThickness(Math.round(fm.getUnderlineThickness()));
+            result.add(decoration);
+        }
         return result;
     }
 
-    public static List calculateTextDecorations(Box box, int baseline,
-            FSFontMetrics fm) {
-        List result = null;
+    @CheckReturnValue
+    private static TextDecoration calculateTextDecoration(LayoutContext c, Box box, int baseline, FSFontMetrics fm) {
+        TextDecoration decoration = new TextDecoration(IdentValue.UNDERLINE);
         CalculatedStyle style = box.getStyle();
 
-        List idents = style.getTextDecorations();
-        if (idents != null) {
-            result = new ArrayList(idents.size());
-            if (idents.contains(IdentValue.UNDERLINE)) {
-                TextDecoration decoration = new TextDecoration(IdentValue.UNDERLINE);
-                // JDK returns zero so create additional space equal to one
-                // "underlineThickness"
-                if (fm.getUnderlineOffset() == 0) {
-                    decoration.setOffset(Math.round((baseline + fm.getUnderlineThickness())));
-                } else {
-                    decoration.setOffset(Math.round((baseline + fm.getUnderlineOffset())));
+        // Get CSS properties
+        IdentValue position = style.getTextUnderlinePosition();
+        FSDerivedValue offsetValue = style.getTextUnderlineOffset();
+
+        // Step 1: Determine base position (text-underline-position)
+        int basePosition;
+        if (position == IdentValue.UNDER) {
+            // Place underline at the bottom of the em box, consistent with
+            // Blink's BottomOfEmHeight. getDescent() is based on the font's
+            // bounding box and can be excessively large for CJK fonts (e.g.
+            // NotoSansJP). getUnderlineOffset() is derived from the font
+            // descriptor's typographic descent, which accurately reflects
+            // the em box bottom edge.
+            float effectiveDescent = Math.min(fm.getDescent(), fm.getUnderlineOffset());
+            basePosition = Math.round(baseline + effectiveDescent + 1);
+        } else {
+            basePosition = baseline;
+        }
+
+        // Calculate offset based on text-underline-offset
+        int offset;
+        if (offsetValue.isIdent() && offsetValue.asIdentValue() == IdentValue.AUTO) {
+            offset = basePosition;
+        } else {
+            // User-specified offset: move from base position
+            float offsetFloat = style.getFloatPropertyProportionalTo(CSSName.TEXT_UNDERLINE_OFFSET, 0, c);
+            offset = basePosition + Math.round(offsetFloat);
+        }
+        if (position == IdentValue.AUTO && offsetValue.isIdent() && offsetValue.asIdentValue() == IdentValue.AUTO) {
+            // JDK on Linux returns some goofy values for
+            // LineMetrics.getUnderlineOffset(). Compensate by always
+            // making sure underline fits inside the descender
+            if (fm.getUnderlineOffset() == 0) {  // HACK, are we running under the JDK
+                int maxOffset =
+                    baseline + (int) fm.getDescent() - decoration.getThickness();
+                if (offset > maxOffset) {
+                    offset = maxOffset;
                 }
-                decoration.setThickness(Math.round(fm.getUnderlineThickness()));
-
-                // JDK on Linux returns some goofy values for
-                // LineMetrics.getUnderlineOffset(). Compensate by always
-                // making sure underline fits inside the descender
-                if (fm.getUnderlineOffset() == 0) {  // HACK, are we running under the JDK
-                    int maxOffset =
-                        baseline + (int)fm.getDescent() - decoration.getThickness();
-                    if (decoration.getOffset() > maxOffset) {
-                        decoration.setOffset(maxOffset);
-                    }
-                }
-                result.add(decoration);
-            }
-
-            if (idents.contains(IdentValue.LINE_THROUGH)) {
-                TextDecoration decoration = new TextDecoration(IdentValue.LINE_THROUGH);
-                decoration.setOffset(Math.round(baseline + fm.getStrikethroughOffset()));
-                decoration.setThickness(Math.round(fm.getStrikethroughThickness()));
-                result.add(decoration);
-            }
-
-            if (idents.contains(IdentValue.OVERLINE)) {
-                TextDecoration decoration = new TextDecoration(IdentValue.OVERLINE);
-                decoration.setOffset(0);
-                decoration.setThickness(Math.round(fm.getUnderlineThickness()));
-                result.add(decoration);
             }
         }
 
-        return result;
+        decoration.setOffset(offset);
+        decoration.setThickness(Math.round(fm.getUnderlineThickness()));
+
+        return decoration;
     }
 
     // XXX vertical-align: super/middle/sub could be improved (in particular,
-    // super and sub should be sized by the measurements of our inline parent
+    // super and sub should be sized by the measurements of our inline parent,
     // not us)
     private static void alignInlineContent(LayoutContext c, Box box,
                                            float ascent, float descent, VerticalAlignContext vaContext) {
@@ -699,10 +713,10 @@ public class InlineBoxing {
                 box.setY(Math.round(measurements.getTextBottom() - descent - ascent));
             } else if (vAlign == IdentValue.MIDDLE) {
                 // FIXME: findbugs, loss of precision, try / (float)2
-                box.setY(Math.round((measurements.getBaseline() - measurements.getTextTop()) / 2
+                box.setY(Math.round((float) (measurements.getBaseline() - measurements.getTextTop()) / 2
                         - (ascent + descent) / 2));
             } else if (vAlign == IdentValue.SUPER) {
-                box.setY(Math.round(measurements.getBaseline() - (3*ascent/2)));
+                box.setY(Math.round(measurements.getBaseline() - 3*ascent/2));
             } else if (vAlign == IdentValue.SUB) {
                 box.setY(Math.round(measurements.getBaseline() - ascent / 2));
             } else {
@@ -716,28 +730,26 @@ public class InlineBoxing {
         float lineHeight = container.getStyle().getLineHeight(c);
 
         int halfLeading = Math.round((lineHeight -
-                container.getStyle().getFont(c).size) / 2);
+                container.getStyle().getFont(c).size()) / 2);
         if (halfLeading > 0) {
             halfLeading = Math.round((lineHeight -
                     (strutM.getDescent() + strutM.getAscent())) / 2);
         }
 
-        InlineBoxMeasurements measurements = new InlineBoxMeasurements();
-        measurements.setBaseline((int) (halfLeading + strutM.getAscent()));
-        measurements.setTextTop(halfLeading);
-        measurements.setTextBottom((int) (measurements.getBaseline() + strutM.getDescent()));
-        measurements.setInlineTop(halfLeading);
-        measurements.setInlineBottom((int) (halfLeading + lineHeight));
-
-        return measurements;
+        int baseline = (int) (halfLeading + strutM.getAscent());
+        return new InlineBoxMeasurements(baseline,
+                halfLeading, (int) (baseline + strutM.getDescent()),
+                halfLeading, (int) (halfLeading + lineHeight),
+                0, 0
+        );
     }
 
     private static void positionInlineChildrenVertically(LayoutContext c, InlineLayoutBox current,
                                                VerticalAlignContext vaContext) {
         for (int i = 0; i < current.getInlineChildCount(); i++) {
-            Object child = current.getInlineChild(i);
-            if (child instanceof Box) {
-                positionInlineContentVertically(c, vaContext, (Box)child);
+            InlineChild child = current.getInlineChild(i);
+            if (child instanceof Box childBox) {
+                positionInlineContentVertically(c, vaContext, childBox);
             }
         }
     }
@@ -745,15 +757,14 @@ public class InlineBoxing {
     private static void positionInlineContentVertically(LayoutContext c,
             VerticalAlignContext vaContext, Box child) {
         VerticalAlignContext vaTarget = vaContext;
-        if (! child.getStyle().isLength(CSSName.VERTICAL_ALIGN)) {
+        if (!child.getStyle().isLength(CSSName.VERTICAL_ALIGN)) {
             IdentValue vAlign = child.getStyle().getIdent(
-                    CSSName.VERTICAL_ALIGN);
+                CSSName.VERTICAL_ALIGN);
             if (vAlign == IdentValue.TOP || vAlign == IdentValue.BOTTOM) {
                 vaTarget = vaContext.createChild(child);
             }
         }
-        if (child instanceof InlineLayoutBox) {
-            InlineLayoutBox iB = (InlineLayoutBox) child;
+        if (child instanceof InlineLayoutBox iB) {
             positionInlineVertically(c, vaTarget, iB);
         } else { // any other Box class
             positionInlineBlockVertically(c, vaTarget, (BlockBox)child);
@@ -762,9 +773,9 @@ public class InlineBoxing {
 
     private static void saveLine(LineBox current, LayoutContext c,
                                  BlockBox block, int minHeight,
-                                 int maxAvailableWidth, List pendingFloats,
-                                 boolean hasFirstLinePCs, List pendingInlineLayers,
-                                 MarkerData markerData, int contentStart, boolean alwaysBreak) {
+                                 int maxAvailableWidth, List<FloatLayoutResult> pendingFloats,
+                                 boolean hasFirstLinePCs, List<Layer> pendingInlineLayers,
+                                 @Nullable MarkerData markerData, int contentStart, boolean alwaysBreak) {
         current.setContentStart(contentStart);
         current.prunePendingInlineBoxes();
 
@@ -777,7 +788,7 @@ public class InlineBoxing {
         // text?  Is a line required to always have a minimum height?
         if (current.getHeight() != 0 &&
                 current.getHeight() < minHeight &&
-                ! current.isContainsOnlyBlockLevelContent()) {
+            !current.isContainsOnlyBlockLevelContent()) {
             current.setHeight(minHeight);
         }
 
@@ -791,7 +802,7 @@ public class InlineBoxing {
 
         block.addChildForLayout(c, current);
 
-        if (pendingInlineLayers.size() > 0) {
+        if (!pendingInlineLayers.isEmpty()) {
             finishPendingInlineLayers(c, pendingInlineLayers);
             pendingInlineLayers.clear();
         }
@@ -801,9 +812,8 @@ public class InlineBoxing {
             block.styleText(c);
         }
 
-        if (pendingFloats.size() > 0) {
-            for (Iterator i = pendingFloats.iterator(); i.hasNext(); ) {
-                FloatLayoutResult layoutResult = (FloatLayoutResult)i.next();
+        if (!pendingFloats.isEmpty()) {
+            for (FloatLayoutResult layoutResult : pendingFloats) {
                 LayoutUtil.layoutFloated(c, current, layoutResult.getBlock(), maxAvailableWidth, null);
                 current.addNonFlowContent(layoutResult.getBlock());
             }
@@ -812,62 +822,67 @@ public class InlineBoxing {
     }
 
     private static void alignLine(final LayoutContext c, final LineBox current, final int maxAvailableWidth) {
-        if (! current.isContainsDynamicFunction() && ! current.getParent().getStyle().isTextJustify()) {
-            current.setFloatDistances(new FloatDistances() {
-                public int getLeftFloatDistance() {
-                    return c.getBlockFormattingContext().getLeftFloatDistance(c, current, maxAvailableWidth);
-                }
-
-                public int getRightFloatDistance() {
-                    return c.getBlockFormattingContext().getRightFloatDistance(c, current, maxAvailableWidth);
-                }
-            });
-        } else {
-            FloatDistances distances = new FloatDistances();
-            distances.setLeftFloatDistance(
-                    c.getBlockFormattingContext().getLeftFloatDistance(
-                            c, current, maxAvailableWidth));
-            distances.setRightFloatDistance(
-                    c.getBlockFormattingContext().getRightFloatDistance(
-                            c, current, maxAvailableWidth));
-            current.setFloatDistances(distances);
-        }
+        FloatDistances distances = !current.isContainsDynamicFunction() && !current.getParent().getStyle().isTextJustify() ?
+                new DynamicFloatDistances(c, current, maxAvailableWidth) :
+                new StaticFloatDistances(c, current, maxAvailableWidth);
+        current.setFloatDistances(distances);
         current.align(false);
-        if (! current.isContainsDynamicFunction() && ! current.getParent().getStyle().isTextJustify()) {
+        if (!current.isContainsDynamicFunction() && !current.getParent().getStyle().isTextJustify()) {
             current.setFloatDistances(null);
         }
     }
 
-    private static void finishPendingInlineLayers(LayoutContext c, List layers) {
-        for (int i = 0; i < layers.size(); i++) {
-            Layer l = (Layer)layers.get(i);
+    private record StaticFloatDistances(int leftFloatDistance, int rightFloatDistance) implements FloatDistances {
+        private StaticFloatDistances(LayoutContext c, LineBox current, int maxAvailableWidth) {
+            this(
+                    c.getBlockFormattingContext().getLeftFloatDistance(c, current, maxAvailableWidth),
+                    c.getBlockFormattingContext().getRightFloatDistance(c, current, maxAvailableWidth)
+            );
+        }
+    }
+
+    private record DynamicFloatDistances(
+        LayoutContext c,
+        LineBox current,
+        int maxAvailableWidth
+    ) implements FloatDistances {
+        @Override
+        public int leftFloatDistance() {
+            return c.getBlockFormattingContext().getLeftFloatDistance(c, current, maxAvailableWidth);
+        }
+
+        @Override
+        public int rightFloatDistance() {
+            return c.getBlockFormattingContext().getRightFloatDistance(c, current, maxAvailableWidth);
+        }
+    }
+
+    private static void finishPendingInlineLayers(LayoutContext c, List<Layer> layers) {
+        for (Layer l : layers) {
             l.positionChildren(c);
         }
     }
 
-    private static InlineText layoutText(LayoutContext c, CalculatedStyle style, int remainingWidth,
+    private static InlineText layoutText(LayoutContext c, CalculatedStyle style,
+                                         int remainingWidth, int maxAvailableWidth,
                                          LineBreakContext lbContext, boolean needFirstLetter) {
-        InlineText result = new InlineText();
         String masterText = lbContext.getMaster();
         if (needFirstLetter) {
             masterText = TextUtil.transformFirstLetterText(masterText, style);
             lbContext.setMaster(masterText);
             Breaker.breakFirstLetter(c, lbContext, remainingWidth, style);
         } else {
-            Breaker.breakText(c, lbContext, remainingWidth, style);
+            Breaker.breakText(c, lbContext, remainingWidth, maxAvailableWidth, style);
         }
 
-        result.setMasterText(lbContext.getMaster());
-        result.setTextNode(lbContext.getTextNode());
-        result.setSubstring(lbContext.getStart(), lbContext.getEnd());
-        result.setWidth(lbContext.getWidth());
-
-        return result;
+        return new InlineText(lbContext.getMaster(), lbContext.getTextNode(),
+                lbContext.getStart(), lbContext.getEnd(),
+                lbContext.getWidth());
     }
 
     private static int processOutOfFlowContent(
             LayoutContext c, LineBox current, BlockBox block,
-            int available, List pendingFloats) {
+            int available, List<FloatLayoutResult> pendingFloats) {
         int result = 0;
         CalculatedStyle style = block.getStyle();
         if (style.isAbsolute() || style.isFixed()) {
@@ -893,18 +908,16 @@ public class InlineBoxing {
     private static boolean hasTrimmableLeadingSpace(
             LineBox line, CalculatedStyle style, LineBreakContext lbContext,
             boolean zeroWidthInlineBlock) {
-        if ((! line.isContainsContent() || zeroWidthInlineBlock) &&
+        if ((!line.isContainsContent() || zeroWidthInlineBlock) &&
                 lbContext.getStartSubstring().startsWith(WhitespaceStripper.SPACE)) {
             IdentValue whitespace = style.getWhitespace();
-            if (whitespace == IdentValue.NORMAL
+            return whitespace == IdentValue.NORMAL
                     || whitespace == IdentValue.NOWRAP
                     || whitespace == IdentValue.PRE_LINE
-                    || (whitespace == IdentValue.PRE_WRAP
-                        && lbContext.getStart() > 0
-                        && (lbContext.getMaster().length() > lbContext.getStart() - 1)
-                        && lbContext.getMaster().charAt(lbContext.getStart() - 1) != WhitespaceStripper.EOLC)) {
-                return true;
-            }
+                    || whitespace == IdentValue.PRE_WRAP
+                    && lbContext.getStart() > 0
+                    && lbContext.getMaster().length() > lbContext.getStart() - 1
+                    && lbContext.getMaster().charAt(lbContext.getStart() - 1) != WhitespaceStripper.EOLC;
         }
         return false;
     }
@@ -918,7 +931,7 @@ public class InlineBoxing {
         lbContext.setStart(lbContext.getStart() + i);
     }
 
-    private static LineBox newLine(LayoutContext c, LineBox previousLine, Box box) {
+    private static LineBox newLine(LayoutContext c, @Nullable LineBox previousLine, Box box) {
         int y = 0;
 
         if (previousLine != null) {
@@ -929,39 +942,31 @@ public class InlineBoxing {
     }
 
     private static LineBox newLine(LayoutContext c, int y, Box box) {
-        LineBox result = new LineBox();
-        result.setStyle(box.getStyle().createAnonymousStyle(IdentValue.BLOCK));
-        result.setParent(box);
+        LineBox result = new LineBox(box, box.getStyle().createAnonymousStyle(IdentValue.BLOCK));
         result.initContainingLayer(c);
-
         result.setY(y);
-
         result.calcCanvasLocation();
-
         return result;
     }
 
+    @Nullable
     private static InlineLayoutBox addOpenInlineBoxes(
-            LayoutContext c, LineBox line, List openParents, int cbWidth, Map iBMap) {
-        ArrayList result = new ArrayList();
-
+            LayoutContext c, LineBox line, List<InlineBox> openParents, int cbWidth,
+            Map<InlineBox, InlineLayoutBox> iBMap) {
         InlineLayoutBox currentIB = null;
         InlineLayoutBox previousIB = null;
 
         boolean first = true;
-        for (Iterator i = openParents.iterator(); i.hasNext();) {
-            InlineBox iB = (InlineBox)i.next();
+        for (InlineBox iB : openParents) {
             currentIB = new InlineLayoutBox(
                     c, iB.getElement(), iB.getStyle(), cbWidth);
 
-            InlineLayoutBox prev = (InlineLayoutBox)iBMap.get(iB);
+            InlineLayoutBox prev = iBMap.get(iB);
             if (prev != null) {
                 currentIB.setPending(prev.isPending());
             }
 
             iBMap.put(iB, currentIB);
-
-            result.add(iB);
 
             if (first) {
                 line.addChildForLayout(c, currentIB);

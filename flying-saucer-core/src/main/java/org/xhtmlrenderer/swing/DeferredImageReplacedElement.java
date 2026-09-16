@@ -19,18 +19,16 @@
  */
 package org.xhtmlrenderer.swing;
 
+import org.xhtmlrenderer.extend.Size;
+import org.xhtmlrenderer.resource.ImageResource;
+import org.xhtmlrenderer.util.Configuration;
+import org.xhtmlrenderer.util.ImageUtil;
+import org.xhtmlrenderer.util.XRLog;
+
+import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.util.logging.Level;
-
-import org.xhtmlrenderer.extend.ReplacedElement;
-import org.xhtmlrenderer.layout.LayoutContext;
-import org.xhtmlrenderer.util.ImageUtil;
-import org.xhtmlrenderer.util.Configuration;
-import org.xhtmlrenderer.util.XRLog;
-import org.xhtmlrenderer.resource.ImageResource;
-
-import javax.swing.*;
 
 
 /**
@@ -41,85 +39,64 @@ import javax.swing.*;
  * instances of DeferredImageReplacedElement will return either the original dummy image, or the actual image
  * loaded into the ImageResource.
  */
-public class DeferredImageReplacedElement extends ImageReplacedElement {
+public class DeferredImageReplacedElement implements ImageReplacedElement {
     private Point _location = new Point(0, 0);
 
     private final RepaintListener repaintListener;
-    private final int _targetHeight;
-    private final int _targetWidth;
+    private final Size targetSize;
 
-    private boolean _doScaleImage;
+    private final boolean _doScaleImage;
     private boolean _loaded;
     private final ImageResource _imageResource;
-
+    private Image _image;
 
     /**
      * Creates a new ImageReplacedElement and scales it to the size specified if either width or height has a valid
-     * value (values are > -1), otherwise original size is preserved. The idea is that the image was loaded at
+     * value (values are greater than -1), otherwise original size is preserved. The idea is that the image was loaded at
      * a certain size (that's the Image instance here) and that at the time we create the ImageReplacedElement
      * we have a target W/H we want to use.
-     *
-     * @param imageResource
-     * @param repaintListener
      */
     public DeferredImageReplacedElement(ImageResource imageResource, RepaintListener repaintListener, int w, int h) {
         this._imageResource = imageResource;
         _loaded = false;
         this.repaintListener = repaintListener;
-        if (w == -1 && h == -1) {
-            _doScaleImage = false;
-            _targetHeight = 1;
-            _targetWidth = 1;
-        } else {
-            _doScaleImage = true;
-            _targetHeight = Math.max(1, h);
-            _targetWidth = Math.max(1, w);
-        }
-        _image = ImageUtil.createCompatibleBufferedImage(_targetWidth, _targetHeight);
+        _doScaleImage = w != -1 || h != -1;
+        targetSize = new Size(Math.max(1, w), Math.max(1, h));
+        _image = ImageUtil.createCompatibleBufferedImage(targetSize);
     }
 
-    /** {@inheritDoc} */
-    public void detach(LayoutContext c) {
-        // nothing to do in this case
-    }
-
-    /** {@inheritDoc} */
+    @Override
     public int getIntrinsicHeight() {
-        return  _loaded ? _image.getHeight(null) : _targetHeight;
+        return  _loaded ? _image.getHeight(null) : targetSize.height();
     }
 
-    /** {@inheritDoc} */
+    @Override
     public int getIntrinsicWidth() {
-        return _loaded ? _image.getWidth(null) : _targetWidth;
+        return _loaded ? _image.getWidth(null) : targetSize.width();
     }
 
-    /** {@inheritDoc} */
+    @Override
     public Point getLocation() {
         return _location;
     }
 
-    /** {@inheritDoc} */
-    public boolean isRequiresInteractivePaint() {
-        return true;
-    }
-
-    /** {@inheritDoc} */
+    @Override
     public void setLocation(int x, int y) {
         _location = new Point(x, y);
     }
 
     /**
      * The image we're replacing.
-     * @return see desc
      */
+    @Override
     public Image getImage() {
         if (!_loaded && _imageResource.isLoaded()) {
             Image image = ((AWTFSImage) _imageResource.getImage()).getImage();
-            if (_doScaleImage && (_targetWidth > 0 || _targetHeight > 0)) {
+            if (_doScaleImage && (targetSize.width() > 0 || targetSize.height() > 0)) {
                 int w = image.getWidth(null);
                 int h = image.getHeight(null);
-                int newW = _targetWidth;
-                int newH = _targetHeight;
+                int newW = targetSize.width();
+                int newH = targetSize.height();
 
                 if (newW == -1) {
                     newW = (int) (w * ((double) newH / h));
@@ -130,8 +107,8 @@ public class DeferredImageReplacedElement extends ImageReplacedElement {
                 }
 
                 if (w != newW || h != newH) {
-                    if (image instanceof BufferedImage) {
-                        image = ImageUtil.getScaledInstance((BufferedImage) image, newW, newH);
+                    if (image instanceof BufferedImage bufferedImage) {
+                        image = ImageUtil.getScaledInstance(bufferedImage, newW, newH);
                     } else {
                         if (true) {
                             throw new RuntimeException("image is not a buffered image! " + _imageResource.getImageUri());
@@ -145,28 +122,14 @@ public class DeferredImageReplacedElement extends ImageReplacedElement {
                         }
                     }
                 }
-                _image = image;
-            } else {
-                _image = image;
             }
+            _image = image;
             _loaded = true;
             XRLog.load(Level.FINE, "Icon: replaced image " + _imageResource.getImageUri() + ", repaint requested");
-            SwingUtilities.invokeLater(new Runnable() {
-                public void run() {
-                    repaintListener.repaintRequested(_doScaleImage);
-                }
-            });
+            SwingUtilities.invokeLater(() -> repaintListener.repaintRequested(_doScaleImage));
 
         }
 
         return _image;
     }
-
-	public int getBaseline() {
-		return 0;
-	}
-
-    public boolean hasBaseline() {
-		return false;
-	}
 }

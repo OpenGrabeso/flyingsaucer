@@ -20,52 +20,40 @@
  */
 package org.xhtmlrenderer.extend;
 
-import java.awt.Rectangle;
-
 import org.xhtmlrenderer.render.FSFont;
 import org.xhtmlrenderer.render.FSFontMetrics;
 import org.xhtmlrenderer.render.JustificationInfo;
 
-public interface TextRenderer {
-    public void setup(FontContext context);
+import java.awt.*;
 
-    public void drawString(OutputDevice outputDevice, String string, float x, float y);
-    public void drawString(
-            OutputDevice outputDevice, String string, float x, float y, JustificationInfo info);
-    
-    public void drawGlyphVector(OutputDevice outputDevice, FSGlyphVector vector, float x, float y);
-    
-    public FSGlyphVector getGlyphVector(OutputDevice outputDevice, FSFont font, String string);
-    
-    public float[] getGlyphPositions(OutputDevice outputDevice, FSFont font, FSGlyphVector fsGlyphVector);
-    public Rectangle getGlyphBounds(OutputDevice outputDevice, FSFont font, FSGlyphVector fsGlyphVector, int index, float x, float y);
+public interface TextRenderer<OutputDeviceType extends OutputDevice<?, FontType>, FontContextType extends FontContext, FontType extends FSFont> {
+    void setup(FontContextType context);
 
-    public FSFontMetrics getFSFontMetrics(
-            FontContext context, FSFont font, String string );
+    void drawString(OutputDeviceType outputDevice, String string, float x, float y);
+    void drawString(OutputDeviceType outputDevice, String string, float x, float y, JustificationInfo info);
 
-    public int getWidth(FontContext context, FSFont font, String string);
+    void drawGlyphVector(OutputDeviceType outputDevice, FSGlyphVector vector, float x, float y);
 
-    public void setFontScale(float scale);
+    FSGlyphVector getGlyphVector(OutputDeviceType outputDevice, FontType font, String string);
 
-    public float getFontScale();
+    float[] getGlyphPositions(OutputDeviceType outputDevice, FontType font, FSGlyphVector fsGlyphVector);
+    Rectangle getGlyphBounds(OutputDeviceType outputDevice, FontType font, FSGlyphVector fsGlyphVector, int index, float x, float y);
+
+    FSFontMetrics getFSFontMetrics(FontContextType context, FontType font, String string);
+
+    int getWidth(FontContextType context, FontType font, String string);
+
+    void setFontScale(float scale);
+
+    float getFontScale();
 
     /**
-     * Set the smoothing threashold. This is a font size above which
-     * all text will be anti-aliased. Text below this size will not be antialiased. 
-     * Set to -1 for no antialiasing. 
-     * Set to 0 for all antialising.
+     * Set the smoothing threshold. This is a font size above which
+     * all text will be anti-aliased. Text below this size will not be anti-aliased.
+     * Set to -1 for no antialiasing.
+     * Set to 0 for all antialiasing.
      * Else, set to the threshold font size. does not take font scaling
      * into account.
      */
-    public void setSmoothingThreshold(float fontsize);
-
-    public int getSmoothingLevel();
-
-    /**
-     * @deprecated no-op, will be removed in a future release. Anti-aliasing is now controlled via the smoothing
-     * threshhold.
-     * @param level no-op
-     */
-    public void setSmoothingLevel(int level);
+    void setSmoothingThreshold(float fontsize);
 }
-

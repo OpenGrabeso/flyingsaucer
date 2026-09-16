@@ -19,11 +19,8 @@
  */
 package org.xhtmlrenderer.render;
 
-import java.awt.*;
-import java.awt.geom.Area;
-import java.util.Iterator;
-import java.util.List;
-
+import com.google.errorprone.annotations.CheckReturnValue;
+import org.jspecify.annotations.Nullable;
 import org.w3c.dom.css.CSSPrimitiveValue;
 import org.xhtmlrenderer.css.constants.CSSName;
 import org.xhtmlrenderer.css.constants.IdentValue;
@@ -40,41 +37,41 @@ import org.xhtmlrenderer.css.style.derived.LengthValue;
 import org.xhtmlrenderer.css.value.FontSpecification;
 import org.xhtmlrenderer.extend.FSImage;
 import org.xhtmlrenderer.extend.OutputDevice;
+import org.xhtmlrenderer.layout.TextUtil;
 import org.xhtmlrenderer.util.Configuration;
 import org.xhtmlrenderer.util.Uu;
 
+import java.awt.*;
+import java.awt.geom.Area;
+import java.util.List;
+
 /**
  * An abstract implementation of an {@link OutputDevice}.  It provides complete
- * implementations for many <code>OutputDevice</code> methods.
+ * implementations for many {@code OutputDevice} methods.
  */
-public abstract class AbstractOutputDevice implements OutputDevice {
+public abstract class AbstractOutputDevice<T extends FSImage, FontType extends FSFont> implements OutputDevice<T, FontType> {
 
+    @Nullable
     private FontSpecification _fontSpec;
 
     protected abstract void drawLine(int x1, int y1, int x2, int y2);
 
+    @Override
     public void drawText(RenderingContext c, InlineText inlineText) {
         InlineLayoutBox iB = inlineText.getParent();
         String text = inlineText.getSubstring();
 
-        if (text != null && text.length() > 0) {
+        if (text != null && !text.isEmpty()) {
             setColor(iB.getStyle().getColor());
-            setFont(iB.getStyle().getFSFont(c));
+            setFont((FontType) iB.getStyle().getFSFont(c));
             setFontSpecification(iB.getStyle().getFontSpecification());
-            if (inlineText.getParent().getStyle().isTextJustify()) {
-                JustificationInfo info = inlineText.getParent().getLineBox().getJustificationInfo();
-                if (info != null) {
-                    c.getTextRenderer().drawString(
-                            c.getOutputDevice(),
-                            text,
-                            iB.getAbsX() + inlineText.getX(), iB.getAbsY() + iB.getBaseline(),
-                            info);
-                } else {
-                    c.getTextRenderer().drawString(
-                            c.getOutputDevice(),
-                            text,
-                            iB.getAbsX() + inlineText.getX(), iB.getAbsY() + iB.getBaseline());
-                }
+            JustificationInfo info = justificationInfo(c, inlineText);
+            if (info != null) {
+                c.getTextRenderer().drawString(
+                        c.getOutputDevice(),
+                        text,
+                        iB.getAbsX() + inlineText.getX(), iB.getAbsY() + iB.getBaseline(),
+                        info);
             } else {
                 c.getTextRenderer().drawString(
                         c.getOutputDevice(),
@@ -88,6 +85,28 @@ public abstract class AbstractOutputDevice implements OutputDevice {
         }
     }
 
+    /**
+     * The per-character adjustments to draw {@code inlineText} with: the line's
+     * justification (if any) plus the style's {@code letter-spacing} (if any),
+     * or {@code null} when neither applies.
+     */
+    @Nullable
+    @CheckReturnValue
+    protected JustificationInfo justificationInfo(RenderingContext c, InlineText inlineText) {
+        InlineLayoutBox iB = inlineText.getParent();
+        JustificationInfo info = iB.getStyle().isTextJustify() ?
+                iB.getLineBox().getJustificationInfo() :
+                null;
+
+        float letterSpacing = iB.getStyle().letterSpacing(c);
+        if (letterSpacing == 0.0f) {
+            return info;
+        }
+        return info == null ?
+                new JustificationInfo(letterSpacing, letterSpacing) :
+                new JustificationInfo(info.nonSpaceAdjust() + letterSpacing, info.spaceAdjust() + letterSpacing);
+    }
+
     private void drawFontMetrics(RenderingContext c, InlineText inlineText) {
         InlineLayoutBox iB = inlineText.getParent();
         String text = inlineText.getSubstring();
@@ -95,9 +114,7 @@ public abstract class AbstractOutputDevice implements OutputDevice {
         setColor(new FSRGBColor(0xFF, 0x33, 0xFF));
 
         FSFontMetrics fm = iB.getStyle().getFSFontMetrics(null);
-        int width = c.getTextRenderer().getWidth(
-                c.getFontContext(),
-                iB.getStyle().getFSFont(c), text);
+        int width = TextUtil.textWidth(c, iB.getStyle(), iB.getStyle().getFSFont(c), text);
         int x = iB.getAbsX() + inlineText.getX();
         int y = iB.getAbsY() + iB.getBaseline();
 
@@ -111,6 +128,7 @@ public abstract class AbstractOutputDevice implements OutputDevice {
         drawLine(x, y, x + width, y);
     }
 
+    @Override
     public void drawTextDecoration(
             RenderingContext c, InlineLayoutBox iB, TextDecoration decoration) {
         setColor(iB.getStyle().getColor());
@@ -121,28 +139,29 @@ public abstract class AbstractOutputDevice implements OutputDevice {
                     edge.width, decoration.getThickness());
     }
 
+    @Override
     public void drawTextDecoration(RenderingContext c, LineBox lineBox) {
         setColor(lineBox.getStyle().getColor());
         Box parent = lineBox.getParent();
-        List decorations = lineBox.getTextDecorations();
-        for (Iterator i = decorations.iterator(); i.hasNext(); ) {
-            TextDecoration textDecoration = (TextDecoration)i.next();
+        List<TextDecoration> decorations = lineBox.getTextDecorations();
+        for (TextDecoration textDecoration : decorations) {
             if (parent.getStyle().isIdent(
                     CSSName.FS_TEXT_DECORATION_EXTENT, IdentValue.BLOCK)) {
                 fillRect(
-                    lineBox.getAbsX(),
-                    lineBox.getAbsY() + textDecoration.getOffset(),
-                    parent.getAbsX() + parent.getTx() + parent.getContentWidth() - lineBox.getAbsX(),
-                    textDecoration.getThickness());
+                        lineBox.getAbsX(),
+                        lineBox.getAbsY() + textDecoration.getOffset(),
+                        parent.getAbsX() + parent.getTx() + parent.getContentWidth() - lineBox.getAbsX(),
+                        textDecoration.getThickness());
             } else {
                 fillRect(
-                    lineBox.getAbsX(), lineBox.getAbsY() + textDecoration.getOffset(),
-                    lineBox.getContentWidth(),
-                    textDecoration.getThickness());
+                        lineBox.getAbsX(), lineBox.getAbsY() + textDecoration.getOffset(),
+                        lineBox.getContentWidth(),
+                        textDecoration.getThickness());
             }
         }
     }
 
+    @Override
     public void drawDebugOutline(RenderingContext c, Box box, FSColor color) {
         setColor(color);
         Rectangle rect = box.getMarginEdge(box.getAbsX(), box.getAbsY(), c, 0, 0);
@@ -151,11 +170,13 @@ public abstract class AbstractOutputDevice implements OutputDevice {
         drawRect(rect.x, rect.y, rect.width, rect.height);
     }
 
+    @Override
     public void paintCollapsedBorder(
             RenderingContext c, BorderPropertySet border, Rectangle bounds, int side) {
-        BorderPainter.paint(bounds, side, border, c, 0, false);
+        BorderPainter.paint(bounds, side, border, c, 0);
     }
 
+    @Override
     public void paintBorder(RenderingContext c, Box box) {
         if (! box.getStyle().isVisible()) {
             return;
@@ -163,31 +184,30 @@ public abstract class AbstractOutputDevice implements OutputDevice {
 
         Rectangle borderBounds = box.getPaintingBorderEdge(c);
 
-        BorderPainter.paint(borderBounds, box.getBorderSides(), box.getBorder(c), c, 0, true);
+        BorderPainter.paint(borderBounds, box.getBorderSides(), box.getBorder(c), c, 0);
     }
 
+    @Override
     public void paintBorder(RenderingContext c, CalculatedStyle style, Rectangle edge, int sides) {
-        BorderPainter.paint(edge, sides, style.getBorder(c), c, 0, true);
+        BorderPainter.paint(edge, sides, style.getBorder(c), c, 0);
     }
 
-    private String getBackgroundImage(RenderingContext c, CalculatedStyle style) {
+    @Nullable
+    private String getBackgroundImageUri(CalculatedStyle style) {
     	if (! style.isIdent(CSSName.BACKGROUND_IMAGE, IdentValue.NONE)) {
-            String uri = style.getStringProperty(CSSName.BACKGROUND_IMAGE);
-            try {
-                return uri;
-            } catch (Exception ex) {
-                Uu.p(ex);
-            }
+            return style.getStringProperty(CSSName.BACKGROUND_IMAGE);
         }
         return null;
     }
 
+    @Override
     public void paintBackground(
             RenderingContext c, CalculatedStyle style,
             Rectangle bounds, Rectangle bgImageContainer, BorderPropertySet border) {
         paintBackground0(c, style, bounds, bgImageContainer, border);
     }
 
+    @Override
     public void paintBackground(RenderingContext c, Box box) {
         if (! box.getStyle().isVisible()) {
             return;
@@ -212,7 +232,7 @@ public abstract class AbstractOutputDevice implements OutputDevice {
 
         FSLinearGradient backgroundLinearGradient = null;
         String backgroundImageUri = null;
-        FSImage backgroundImage = null;
+        T backgroundImage = null;
 
         if (style.isLinearGradient())
         {
@@ -221,16 +241,18 @@ public abstract class AbstractOutputDevice implements OutputDevice {
         }
         else
         {
-            backgroundImageUri = getBackgroundImage(c, style);
-            try {
-                if (backgroundImageUri != null) backgroundImage = c.getUac().getImageResource(backgroundImageUri).getImage();
-            } catch (Exception ex) {
-                Uu.p(ex);
+            backgroundImageUri = getBackgroundImageUri(style);
+            if (backgroundImageUri != null) {
+                try {
+                    backgroundImage = (T) c.getUac().getImageResource(backgroundImageUri).getImage();
+                } catch (Exception ex) {
+                    Uu.p(ex);
+                }
             }
         }
 
         // If the image width or height is zero, then there's nothing to draw.
-        // Also prevents infinte loop when trying to tile an image with zero size.
+        // Also prevents infinite loop when trying to tile an image with zero size.
         if (backgroundImage == null || backgroundImage.getHeight() == 0 || backgroundImage.getWidth() == 0) {
             backgroundImage = null;
         }
@@ -245,7 +267,7 @@ public abstract class AbstractOutputDevice implements OutputDevice {
         Shape oldclip = getClip();
         if(oldclip != null) {
             // we need to respect the clip sent to us, get the intersection between the old and the new
-        	borderBounds.intersect(new Area(oldclip));
+            borderBounds.intersect(new Area(oldclip));
         }
 
         if (backgroundColor != null && backgroundColor != FSRGBColor.TRANSPARENT) {
@@ -355,7 +377,7 @@ public abstract class AbstractOutputDevice implements OutputDevice {
         return result;
     }
 
-    private void paintTiles(FSImage image, int left, int top, int right, int bottom) {
+    private void paintTiles(T image, int left, int top, int right, int bottom) {
         int width = image.getWidth();
         int height = image.getHeight();
 
@@ -366,7 +388,7 @@ public abstract class AbstractOutputDevice implements OutputDevice {
         }
     }
 
-    private void paintVerticalBand(FSImage image, int left, int top, int bottom) {
+    private void paintVerticalBand(T image, int left, int top, int bottom) {
         int height = image.getHeight();
 
         for (int y = top; y < bottom; y+= height) {
@@ -374,7 +396,7 @@ public abstract class AbstractOutputDevice implements OutputDevice {
         }
     }
 
-    private void paintHorizontalBand(FSImage image, int left, int top, int right) {
+    private void paintHorizontalBand(T image, int left, int top, int right) {
         int width = image.getWidth();
 
         for (int x = left; x < right; x+= width) {
@@ -398,7 +420,8 @@ public abstract class AbstractOutputDevice implements OutputDevice {
         }
     }
 
-    private FSImage scaleBackgroundImage(RenderingContext c, CalculatedStyle style, Rectangle backgroundContainer, FSImage image, String imageURI) {
+    @CheckReturnValue
+    private T scaleBackgroundImage(RenderingContext c, CalculatedStyle style, Rectangle backgroundContainer, T image, String imageUri) {
         BackgroundSize backgroundSize = style.getBackgroundSize();
 
         if (! backgroundSize.isBothAuto()) {
@@ -406,26 +429,25 @@ public abstract class AbstractOutputDevice implements OutputDevice {
                 int testHeight = (int)((double)image.getHeight() * backgroundContainer.width / image.getWidth());
                 if (backgroundSize.isContain()) {
                     if (testHeight > backgroundContainer.height) {
-                        return c.getUac().getImageResource(imageURI, -1, backgroundContainer.height).getImage();
+                        return (T) c.getUac().getImageResource(imageUri, -1, backgroundContainer.height).getImage();
                     } else {
-                        return c.getUac().getImageResource(imageURI, backgroundContainer.width, -1).getImage();
+                        return (T) c.getUac().getImageResource(imageUri, backgroundContainer.width, -1).getImage();
                     }
-                } else /*if (backgroundSize.isCover())*/ {
+                } else if (backgroundSize.isCover()) {
                     if (testHeight > backgroundContainer.height) {
-                        return c.getUac().getImageResource(imageURI, backgroundContainer.width, -1).getImage();
+                        return (T) c.getUac().getImageResource(imageUri, backgroundContainer.width, -1).getImage();
                     } else {
-                        return c.getUac().getImageResource(imageURI, -1, backgroundContainer.height).getImage();
+                        return (T) c.getUac().getImageResource(imageUri, -1, backgroundContainer.height).getImage();
                     }
                 }
             } else {
                 int scaledWidth = calcBackgroundSizeLength(c, style, backgroundSize.getWidth(), backgroundContainer.width);
                 int scaledHeight = calcBackgroundSizeLength(c, style, backgroundSize.getHeight(), backgroundContainer.height);
 
-                return c.getUac().getImageResource(imageURI, scaledWidth, scaledHeight).getImage();
+                return (T) c.getUac().getImageResource(imageUri, scaledWidth, scaledHeight).getImage();
             }
-        } else {
-            return image;
         }
+        return image;
     }
 
     private int calcBackgroundSizeLength(CssContext c, CalculatedStyle style, PropertyValue value, float boundsDim) {
@@ -452,7 +474,7 @@ public abstract class AbstractOutputDevice implements OutputDevice {
      * @return current FontSpecification.
      */
     public FontSpecification getFontSpecification() {
-	return _fontSpec;
+        return _fontSpec;
     }
 
     /**
@@ -461,6 +483,6 @@ public abstract class AbstractOutputDevice implements OutputDevice {
      * @param fs current FontSpecification.
      */
     public void setFontSpecification(FontSpecification fs) {
-	_fontSpec = fs;
+        _fontSpec = fs;
     }
 }
