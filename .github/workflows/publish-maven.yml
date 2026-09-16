@@ -1,0 +1,26 @@
+name: Deploy (Maven)
+
+on:
+  push:
+    tags:
+      - v*
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          java-version: 21
+          distribution: temurin
+          cache: maven
+      - name: Deploy to GitHub Package Registry
+        shell: bash
+        run: |
+          mkdir -p ~/.m2
+          printf '<settings><servers><server><id>github</id><username>%s</username><password>%s</password></server></servers></settings>' \
+            '${{ secrets.GITHUB_USERNAME }}' '${{ secrets.GITHUB_USERTOKEN }}' > ~/.m2/settings.xml
+          mvn -B deploy

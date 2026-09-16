@@ -13,7 +13,7 @@
   <name>Flying Saucer</name>
   <description>Flying Saucer is a CSS 2.1 renderer written in Java. It supports Java2D, PDF, and SWT output.</description>
 
-  <url>https://github.com/flyingsaucerproject/flyingsaucer</url>
+  <url>https://github.com/OpenGrabeso/flyingsaucer/</url>
 
   <licenses>
     <license>
@@ -121,17 +121,18 @@
   </modules>
 
   <scm>
-    <connection>scm:git:git://github.com/flyingsaucerproject/flyingsaucer.git</connection>
-    <developerConnection>scm:git:git@github.com:flyingsaucerproject/flyingsaucer.git</developerConnection>
-    <url>git://github.com/flyingsaucerproject/flyingsaucer.git</url>
+    <connection>scm:git:git://github.com/OpenGrabeso/flyingsaucer.git</connection>
+    <developerConnection>scm:git:git@github.com:OpenGrabeso/flyingsaucer.git</developerConnection>
+    <url>git://github.com/OpenGrabeso/flyingsaucer.git</url>
     <tag>HEAD</tag>
   </scm>
 
   <distributionManagement>
-    <snapshotRepository>
-      <id>central</id>
-      <url>https://central.sonatype.com/repository/maven-snapshots/</url>
-    </snapshotRepository>
+    <repository>
+      <id>github</id>
+      <name>GitHub OpenGrabeso Apache Maven Packages</name>
+      <url>https://maven.pkg.github.com/OpenGrabeso/packages</url>
+    </repository>
   </distributionManagement>
 
   <developers>
@@ -180,17 +181,6 @@
             </goals>
           </execution>
         </executions>
-      </plugin>
-      <plugin>
-        <groupId>org.sonatype.central</groupId>
-        <artifactId>central-publishing-maven-plugin</artifactId>
-        <version>0.11.0</version>
-        <extensions>true</extensions>
-        <configuration>
-          <publishingServerId>central</publishingServerId>
-          <autoPublish>true</autoPublish>
-          <waitUntil>published</waitUntil>
-        </configuration>
       </plugin>
       <plugin>
         <artifactId>maven-release-plugin</artifactId>
@@ -264,7 +254,7 @@
             <manifestEntries>
               <Implementation-Title>${project.groupId}.${project.artifactId}</Implementation-Title>
               <Implementation-Version>${project.version}</Implementation-Version>
-              <Implementation-Vendor>https://github.com/flyingsaucerproject</Implementation-Vendor>
+              <Implementation-Vendor>https://github.com/OpenGrabeso</Implementation-Vendor>
               <X-OpenPDF-Version>${openpdf.version}</X-OpenPDF-Version>
               <X-Build-Time>${maven.build.timestamp}</X-Build-Time>
             </manifestEntries>
@@ -278,24 +268,6 @@
         <version>3.2.0</version>
       </plugin>
 
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-gpg-plugin</artifactId>
-        <version>3.2.8</version>
-        <executions>
-          <execution>
-            <id>sign-artifacts</id>
-            <phase>verify</phase>
-            <goals>
-              <goal>sign</goal>
-            </goals>
-            <configuration>
-              <keyname>${gpg.keyname}</keyname>
-              <passphraseServerId>${gpg.keyname}</passphraseServerId>
-            </configuration>
-          </execution>
-        </executions>
-      </plugin>
     </plugins>
 
     <pluginManagement>
