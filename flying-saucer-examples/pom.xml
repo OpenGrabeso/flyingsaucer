@@ -6,7 +6,7 @@
   <parent>
     <groupId>org.xhtmlrenderer</groupId>
     <artifactId>flying-saucer-parent</artifactId>
-    <version>10.6.0-opengrabeso</version>
+    <version>10.6.1-opengrabeso</version>
     <relativePath>../pom.xml</relativePath>
   </parent>
 
