@@ -156,6 +156,15 @@ public final class CSSName implements Comparable<CSSName> {
                     new PrimitivePropertyBuilders.BackgroundColor()
             );
 
+    public static final CSSName BACKGROUND_BLEND_MODE =
+            addProperty(
+                    "background-blend-mode",
+                    PRIMITIVE,
+                    "normal",
+                    NOT_INHERITED,
+                    new PrimitivePropertyBuilders.BackgroundBlendMode()
+            );
+
     /**
      * Unique CSSName instance for CSS2 property.
      */

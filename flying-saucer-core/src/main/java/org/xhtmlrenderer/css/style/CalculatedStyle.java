@@ -981,16 +981,47 @@ public class CalculatedStyle {
     }
 
     public boolean isLinearGradient() {
-        FSDerivedValue value = valueByName(CSSName.BACKGROUND_IMAGE);
+        return isLinearGradient(valueByName(CSSName.BACKGROUND_IMAGE));
+    }
+
+    public boolean isLinearGradient(FSDerivedValue value) {
         return value instanceof FunctionValue function &&
             GeneralUtil.ciEquals(function.getFunction().getName(), "linear-gradient");
     }
 
     public FSLinearGradient getLinearGradient(final CssContext cssContext, final int w, final int h) {
-        assert isLinearGradient();
+        return getLinearGradient(valueByName(CSSName.BACKGROUND_IMAGE), cssContext, w, h);
+    }
 
-        final FunctionValue value = (FunctionValue) valueByName(CSSName.BACKGROUND_IMAGE);
-        return new FSLinearGradient(value.getFunction(), this, w, h, cssContext);
+    public FSLinearGradient getLinearGradient(
+            FSDerivedValue value, final CssContext cssContext, final int w, final int h) {
+        assert isLinearGradient(value);
+
+        final FunctionValue function = (FunctionValue) value;
+        return new FSLinearGradient(function.getFunction(), this, w, h, cssContext);
+    }
+
+    public List<FSDerivedValue> getBackgroundImages() {
+        FSDerivedValue value = valueByName(CSSName.BACKGROUND_IMAGE);
+        if (value instanceof ListValue listValue) {
+            List<PropertyValue> values = listValue.getValues();
+            return values.stream()
+                    .map(item -> DerivedValueFactory.newDerivedValue(this, CSSName.BACKGROUND_IMAGE, item))
+                    .toList();
+        }
+        return List.of(value);
+    }
+
+    public List<IdentValue> getBackgroundBlendModes() {
+        FSDerivedValue value = valueByName(CSSName.BACKGROUND_BLEND_MODE);
+        if (value instanceof ListValue listValue) {
+            List<PropertyValue> values = listValue.getValues();
+            return values.stream()
+                    .map(item -> DerivedValueFactory.newDerivedValue(
+                            this, CSSName.BACKGROUND_BLEND_MODE, item).asIdentValue())
+                    .toList();
+        }
+        return List.of(value.asIdentValue());
     }
 
     public String getRunningName() {

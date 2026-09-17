@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static java.awt.image.BufferedImage.TYPE_INT_ARGB;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 public class Java2DOutputDeviceTest {
@@ -69,7 +70,7 @@ public class Java2DOutputDeviceTest {
                   <head><style>
                     html, body, div { margin: 0; padding: 0; }
                     div { width: 20px; height: 20px; background-color: rgb(128, 64, 32);
-                          background-image: url('%s'); }
+                          background-image: url('%s'); background-blend-mode: multiply; }
                   </style></head>
                   <body><div></div></body>
                 </html>
@@ -85,5 +86,38 @@ public class Java2DOutputDeviceTest {
         assertEquals(159, pixel.getGreen());
         assertEquals(143, pixel.getBlue());
         assertEquals(255, pixel.getAlpha());
+    }
+
+    @Test
+    public void multipleBackgroundGradientsUseMultiplyBlendMode(@TempDir Path tempDir) throws Exception {
+        Path htmlFile = tempDir.resolve("multiple-backgrounds.xhtml");
+        Files.writeString(htmlFile, """
+                <html xmlns="http://www.w3.org/1999/xhtml">
+                  <head><style>
+                    html, body, div { margin: 0; padding: 0; }
+                    div { width: 20px; height: 20px; background-color: white;
+                          background-image:
+                              linear-gradient(to bottom, rgb(200, 100, 50), rgb(200, 100, 50)),
+                              linear-gradient(to bottom, rgb(100, 150, 200), rgb(100, 150, 200));
+                          background-blend-mode: multiply; }
+                  </style></head>
+                  <body><div></div></body>
+                </html>
+                """);
+
+        BufferedImage rendered = Graphics2DRenderer.renderToImage(
+                htmlFile.toUri().toString(), 20, 20);
+
+        assertThat(new Color(rendered.getRGB(5, 5), true))
+                .isEqualTo(new Color(78, 59, 39, 255));
+    }
+
+    @Test
+    public void multiplyCompositeCombinesOpaqueChannels() {
+        int source = new Color(200, 100, 50, 255).getRGB();
+        int destination = new Color(100, 150, 200, 255).getRGB();
+
+        assertThat(new Color(MultiplyComposite.blend(source, destination, 1.0f), true))
+                .isEqualTo(new Color(78, 59, 39, 255));
     }
 }

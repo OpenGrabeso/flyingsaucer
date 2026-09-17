@@ -102,6 +102,7 @@ import static org.xhtmlrenderer.css.constants.IdentValue.MANUAL;
 import static org.xhtmlrenderer.css.constants.IdentValue.MEDIUM;
 import static org.xhtmlrenderer.css.constants.IdentValue.MIDDLE;
 import static org.xhtmlrenderer.css.constants.IdentValue.MOVE;
+import static org.xhtmlrenderer.css.constants.IdentValue.MULTIPLY;
 import static org.xhtmlrenderer.css.constants.IdentValue.NE_RESIZE;
 import static org.xhtmlrenderer.css.constants.IdentValue.NONE;
 import static org.xhtmlrenderer.css.constants.IdentValue.NORMAL;
@@ -640,20 +641,74 @@ public class PrimitivePropertyBuilders {
     public static class BackgroundColor extends GenericColor {
     }
 
-    public static class BackgroundImage extends GenericURIWithNone {
+    public static class BackgroundBlendMode extends AbstractPropertyBuilder {
+        private static final BitSet ALLOWED = setFor(NORMAL, MULTIPLY);
+
+        @Override
+        public List<PropertyDeclaration> buildDeclarations(
+                CSSName cssName, List<? extends CSSPrimitiveValue> values,
+                Origin origin, boolean important, boolean inheritAllowed) {
+            if (values.size() == 1) {
+                checkInheritAllowed(values.get(0), inheritAllowed);
+                if (values.get(0).getCssValueType() == CSS_INHERIT) {
+                    return singletonList(new PropertyDeclaration(
+                            cssName, values.get(0), important, origin));
+                }
+            }
+
+            List<PropertyValue> modes = new ArrayList<>(values.size());
+            for (int i = 0; i < values.size(); i++) {
+                PropertyValue value = (PropertyValue) values.get(i);
+                Token expectedOperator = i == 0 ? null : Token.TK_COMMA;
+                if (value.getOperator() != expectedOperator) {
+                    throw new CSSParseException(
+                            "Background blend modes must be comma-separated", -1);
+                }
+                checkIdentType(cssName, value);
+                checkValidity(cssName, ALLOWED, checkIdent(value));
+                modes.add(value);
+            }
+
+            PropertyValue result = modes.size() == 1 ? modes.get(0) : new PropertyValue(modes);
+            return singletonList(new PropertyDeclaration(cssName, result, important, origin));
+        }
+    }
+
+    public static class BackgroundImage extends AbstractPropertyBuilder {
         @Override
         public List<PropertyDeclaration> buildDeclarations(
             CSSName cssName, List<? extends CSSPrimitiveValue> values, Origin origin, boolean important, boolean inheritAllowed) {
 
-            assertFoundSingleValue(cssName, values);
-            PropertyValue value = (PropertyValue)values.get(0);
-
-            if (!value.toString().startsWith(LINEAR_GRADIENT.asString())) {
-                return super.buildDeclarations(cssName, values, origin, important, inheritAllowed);
+            if (values.size() == 1) {
+                checkInheritAllowed(values.get(0), inheritAllowed);
+                if (values.get(0).getCssValueType() == CSS_INHERIT) {
+                    return singletonList(new PropertyDeclaration(
+                            cssName, values.get(0), important, origin));
+                }
             }
 
-            BuilderUtil.checkFunctionsAllowed(value.getFunction(), "linear-gradient");
-            return singletonList(new PropertyDeclaration(cssName, value, important, origin));
+            List<PropertyValue> images = new ArrayList<>(values.size());
+            for (int i = 0; i < values.size(); i++) {
+                PropertyValue value = (PropertyValue) values.get(i);
+                Token expectedOperator = i == 0 ? null : Token.TK_COMMA;
+                if (value.getOperator() != expectedOperator) {
+                    throw new CSSParseException(
+                            "Background images must be comma-separated", -1);
+                }
+                checkInheritAllowed(value, false);
+                if (value.getPropertyValueType() == PropertyValue.Type.VALUE_TYPE_FUNCTION) {
+                    BuilderUtil.checkFunctionsAllowed(value.getFunction(), "linear-gradient");
+                } else {
+                    checkIdentOrURIType(cssName, value);
+                    if (value.getPrimitiveType() == CSSPrimitiveValue.CSS_IDENT) {
+                        checkValidity(cssName, setFor(NONE), checkIdent(value));
+                    }
+                }
+                images.add(value);
+            }
+
+            PropertyValue result = images.size() == 1 ? images.get(0) : new PropertyValue(images);
+            return singletonList(new PropertyDeclaration(cssName, result, important, origin));
         }
     }
 

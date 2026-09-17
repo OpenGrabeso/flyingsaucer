@@ -31,6 +31,7 @@ import org.xhtmlrenderer.css.style.BackgroundPosition;
 import org.xhtmlrenderer.css.style.BackgroundSize;
 import org.xhtmlrenderer.css.style.CalculatedStyle;
 import org.xhtmlrenderer.css.style.CssContext;
+import org.xhtmlrenderer.css.style.FSDerivedValue;
 import org.xhtmlrenderer.css.style.derived.BorderPropertySet;
 import org.xhtmlrenderer.css.style.derived.FSLinearGradient;
 import org.xhtmlrenderer.css.style.derived.LengthValue;
@@ -222,6 +223,24 @@ public abstract class AbstractOutputDevice<T extends FSImage, FontType extends F
             RenderingContext c, CalculatedStyle style,
             Rectangle backgroundBounds, Rectangle bgImageContainer,
             BorderPropertySet border) {
+        List<FSDerivedValue> backgroundImages = style.getBackgroundImages();
+        List<IdentValue> blendModes = style.getBackgroundBlendModes();
+        boolean isSingleBitmap = backgroundImages.size() == 1
+                && !style.isLinearGradient(backgroundImages.get(0));
+
+        if (isSingleBitmap) {
+            paintLegacyBackground0(c, style, backgroundBounds, bgImageContainer, border);
+        } else {
+            paintLayeredBackground(
+                    c, style, backgroundBounds, bgImageContainer, border,
+                    backgroundImages, blendModes);
+        }
+    }
+
+    private void paintLegacyBackground0(
+            RenderingContext c, CalculatedStyle style,
+            Rectangle backgroundBounds, Rectangle bgImageContainer,
+            BorderPropertySet border) {
         if (!Configuration.isTrue("xr.renderer.draw.backgrounds", true)) {
             return;
         }
@@ -286,14 +305,6 @@ public abstract class AbstractOutputDevice<T extends FSImage, FontType extends F
                 localBGImageContainer = c.getViewportRectangle();
             }
 
-            int xoff = localBGImageContainer.x;
-            int yoff = localBGImageContainer.y;
-
-            if (border != null) {
-                xoff += (int)border.left();
-                yoff += (int)border.top();
-            }
-
             clip(borderBounds);
 
         	if (backgroundLinearGradient != null)
@@ -304,60 +315,165 @@ public abstract class AbstractOutputDevice<T extends FSImage, FontType extends F
         		return;
         	}
 
-            if (backgroundImage != null)
-            {
-                backgroundImage = scaleBackgroundImage(c, style, localBGImageContainer, backgroundImage, backgroundImageUri);
-            }
-
-            float imageWidth = backgroundImage.getWidth();
-            float imageHeight = backgroundImage.getHeight();
-
-            BackgroundPosition position = style.getBackgroundPosition();
-            xoff += calcOffset(
-                    c, style, position.getHorizontal(), localBGImageContainer.width, imageWidth);
-            yoff += calcOffset(
-                    c, style, position.getVertical(), localBGImageContainer.height, imageHeight);
-
-            boolean hrepeat = style.isHorizontalBackgroundRepeat();
-            boolean vrepeat = style.isVerticalBackgroundRepeat();
-
-            if (! hrepeat && ! vrepeat) {
-                Rectangle imageBounds = new Rectangle(xoff, yoff, (int)imageWidth, (int)imageHeight);
-                if (imageBounds.intersects(backgroundBounds))
-                {
-               		drawImage(backgroundImage, xoff, yoff);
-                }
-            } else if (hrepeat && vrepeat) {
-                paintTiles(
-                        backgroundImage,
-                        adjustTo(backgroundBounds.x, xoff, (int)imageWidth),
-                        adjustTo(backgroundBounds.y, yoff, (int)imageHeight),
-                        backgroundBounds.x + backgroundBounds.width,
-                        backgroundBounds.y + backgroundBounds.height);
-            } else if (hrepeat) {
-                xoff = adjustTo(backgroundBounds.x, xoff, (int)imageWidth);
-                Rectangle imageBounds = new Rectangle(xoff, yoff, (int)imageWidth, (int)imageHeight);
-                if (imageBounds.intersects(backgroundBounds)) {
-                    paintHorizontalBand(
-                            backgroundImage,
-                            xoff,
-                            yoff,
-                            backgroundBounds.x + backgroundBounds.width);
-                }
-            } else if (vrepeat) {
-                yoff = adjustTo(backgroundBounds.y, yoff, (int)imageHeight);
-                Rectangle imageBounds = new Rectangle(xoff, yoff, (int)imageWidth, (int)imageHeight);
-                if (imageBounds.intersects(backgroundBounds)) {
-                    paintVerticalBand(
-                            backgroundImage,
-                            xoff,
-                            yoff,
-                            backgroundBounds.y + backgroundBounds.height);
-                }
-            }
+            paintBackgroundImage(
+                    c, style, backgroundBounds, localBGImageContainer, border,
+                    backgroundImage, backgroundImageUri);
 
             setClip(oldclip);
         }
+    }
+
+    private void paintBackgroundImage(
+            RenderingContext c, CalculatedStyle style,
+            Rectangle backgroundBounds, Rectangle bgImageContainer,
+            BorderPropertySet border, T backgroundImage, String backgroundImageUri) {
+        backgroundImage = scaleBackgroundImage(
+                c, style, bgImageContainer, backgroundImage, backgroundImageUri);
+        float imageWidth = backgroundImage.getWidth();
+        float imageHeight = backgroundImage.getHeight();
+        int xoff = bgImageContainer.x;
+        int yoff = bgImageContainer.y;
+        if (border != null) {
+            xoff += (int) border.left();
+            yoff += (int) border.top();
+        }
+
+        BackgroundPosition position = style.getBackgroundPosition();
+        xoff += calcOffset(
+                c, style, position.getHorizontal(), bgImageContainer.width, imageWidth);
+        yoff += calcOffset(
+                c, style, position.getVertical(), bgImageContainer.height, imageHeight);
+
+        boolean hrepeat = style.isHorizontalBackgroundRepeat();
+        boolean vrepeat = style.isVerticalBackgroundRepeat();
+        if (!hrepeat && !vrepeat) {
+            Rectangle imageBounds =
+                    new Rectangle(xoff, yoff, (int) imageWidth, (int) imageHeight);
+            if (imageBounds.intersects(backgroundBounds)) {
+                drawImage(backgroundImage, xoff, yoff);
+            }
+        } else if (hrepeat && vrepeat) {
+            paintTiles(
+                    backgroundImage,
+                    adjustTo(backgroundBounds.x, xoff, (int) imageWidth),
+                    adjustTo(backgroundBounds.y, yoff, (int) imageHeight),
+                    backgroundBounds.x + backgroundBounds.width,
+                    backgroundBounds.y + backgroundBounds.height);
+        } else if (hrepeat) {
+            xoff = adjustTo(backgroundBounds.x, xoff, (int) imageWidth);
+            Rectangle imageBounds =
+                    new Rectangle(xoff, yoff, (int) imageWidth, (int) imageHeight);
+            if (imageBounds.intersects(backgroundBounds)) {
+                paintHorizontalBand(
+                        backgroundImage, xoff, yoff,
+                        backgroundBounds.x + backgroundBounds.width);
+            }
+        } else {
+            yoff = adjustTo(backgroundBounds.y, yoff, (int) imageHeight);
+            Rectangle imageBounds =
+                    new Rectangle(xoff, yoff, (int) imageWidth, (int) imageHeight);
+            if (imageBounds.intersects(backgroundBounds)) {
+                paintVerticalBand(
+                        backgroundImage, xoff, yoff,
+                        backgroundBounds.y + backgroundBounds.height);
+            }
+        }
+    }
+
+    private void paintLayeredBackground(
+            RenderingContext c, CalculatedStyle style,
+            Rectangle backgroundBounds, Rectangle bgImageContainer,
+            BorderPropertySet border, List<FSDerivedValue> backgroundImages,
+            List<IdentValue> blendModes) {
+        if (!Configuration.isTrue("xr.renderer.draw.backgrounds", true)) {
+            return;
+        }
+
+        setOpacity(style.getOpacity());
+        FSColor backgroundColor = style.getBackgroundColor();
+        boolean hasBackgroundColor =
+                backgroundColor != null && backgroundColor != FSRGBColor.TRANSPARENT;
+        boolean hasBackgroundImage = backgroundImages.stream()
+                .anyMatch(image -> image != IdentValue.NONE);
+        if (!hasBackgroundColor && !hasBackgroundImage) {
+            return;
+        }
+
+        Area borderBounds = new Area(
+                BorderPainter.generateBorderBounds(backgroundBounds, border, false));
+        Shape oldclip = getClip();
+        if (oldclip != null) {
+            borderBounds.intersect(new Area(oldclip));
+        }
+
+        if (hasBackgroundColor) {
+            setColor(backgroundColor);
+            fill(borderBounds);
+        }
+
+        if (!hasBackgroundImage) {
+            return;
+        }
+
+        setClip(borderBounds);
+        clip(borderBounds);
+        Rectangle localBGImageContainer = style.isFixedBackground()
+                ? c.getViewportRectangle()
+                : bgImageContainer;
+        setColor(new FSRGBColor(0xffffff));
+
+        try {
+            for (int i = backgroundImages.size() - 1; i >= 0; i--) {
+                FSDerivedValue backgroundImage = backgroundImages.get(i);
+                if (backgroundImage == IdentValue.NONE) {
+                    continue;
+                }
+
+                IdentValue blendMode = blendModes.get(i % blendModes.size());
+                pushBackgroundBlendMode(blendMode);
+                try {
+                    paintBackgroundLayer(
+                            c, style, backgroundBounds, localBGImageContainer,
+                            border, backgroundImage);
+                } finally {
+                    popBackgroundBlendMode();
+                }
+            }
+        } finally {
+            setClip(oldclip);
+        }
+    }
+
+    private void paintBackgroundLayer(
+            RenderingContext c, CalculatedStyle style,
+            Rectangle backgroundBounds, Rectangle bgImageContainer,
+            BorderPropertySet border, FSDerivedValue backgroundImageValue) {
+        if (style.isLinearGradient(backgroundImageValue)) {
+            FSLinearGradient gradient = style.getLinearGradient(
+                    backgroundImageValue, c, bgImageContainer.width, bgImageContainer.height);
+            drawLinearGradient(
+                    gradient, backgroundBounds.x, backgroundBounds.y,
+                    backgroundBounds.width, backgroundBounds.height);
+            return;
+        }
+
+        String backgroundImageUri = backgroundImageValue.asString();
+        T backgroundImage;
+        try {
+            backgroundImage = (T) c.getUac().getImageResource(backgroundImageUri).getImage();
+        } catch (Exception ex) {
+            Uu.p(ex);
+            return;
+        }
+        if (backgroundImage == null
+                || backgroundImage.getHeight() == 0
+                || backgroundImage.getWidth() == 0) {
+            return;
+        }
+
+        paintBackgroundImage(
+                c, style, backgroundBounds, bgImageContainer, border,
+                backgroundImage, backgroundImageUri);
     }
 
     private int adjustTo(int target, int current, int imageDim) {

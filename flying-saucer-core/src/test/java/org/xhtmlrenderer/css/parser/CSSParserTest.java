@@ -30,10 +30,15 @@ import static org.w3c.dom.css.CSSPrimitiveValue.CSS_NUMBER;
 import static org.w3c.dom.css.CSSPrimitiveValue.CSS_PX;
 import static org.w3c.dom.css.CSSPrimitiveValue.CSS_URI;
 import static org.xhtmlrenderer.css.constants.CSSName.BACKGROUND_COLOR;
+import static org.xhtmlrenderer.css.constants.CSSName.BACKGROUND_BLEND_MODE;
 import static org.xhtmlrenderer.css.constants.CSSName.BACKGROUND_IMAGE;
 import static org.xhtmlrenderer.css.constants.CSSName.BORDER_TOP_COLOR;
 import static org.xhtmlrenderer.css.constants.CSSName.COLOR;
 import static org.xhtmlrenderer.css.sheet.StylesheetInfo.Origin.AUTHOR;
+import static org.xhtmlrenderer.css.parser.PropertyValue.Type.VALUE_TYPE_FUNCTION;
+import static org.xhtmlrenderer.css.parser.PropertyValue.Type.VALUE_TYPE_IDENT;
+import static org.xhtmlrenderer.css.parser.PropertyValue.Type.VALUE_TYPE_LIST;
+import static org.xhtmlrenderer.css.parser.PropertyValue.Type.VALUE_TYPE_STRING;
 
 class CSSParserTest {
     private final List<String> errors = new ArrayList<>();
@@ -93,6 +98,38 @@ class CSSParserTest {
         assertThat(ruleset.getPropertyDeclarations()).usingRecursiveComparison().isEqualTo(List.of(
             new PropertyDeclaration(BACKGROUND_IMAGE, new PropertyValue(CSS_URI, expectedFullImageUrl, "url('%s')".formatted(imageUrl)), false, AUTHOR)
         ));
+    }
+
+    @Test
+    void multipleBackgroundImagesAndBlendModes() throws IOException {
+        Stylesheet stylesheet = parser.parseStylesheet("/css/sample.css", AUTHOR, new StringReader("""
+            div {
+                background-image:
+                    linear-gradient(to bottom, red, blue),
+                    url('../images/wood.png'),
+                    none;
+                background-blend-mode: normal, multiply;
+            }
+            """));
+        Ruleset ruleset = (Ruleset) stylesheet.getContents().get(0);
+
+        PropertyDeclaration imagesDeclaration = ruleset.getPropertyDeclarations().get(0);
+        assertThat(imagesDeclaration.getCSSName()).isEqualTo(BACKGROUND_IMAGE);
+        PropertyValue images = (PropertyValue) imagesDeclaration.getValue();
+        assertThat(images.getPropertyValueType()).isEqualTo(VALUE_TYPE_LIST);
+        assertThat(images.<PropertyValue>getValues())
+                .extracting(PropertyValue::getPropertyValueType)
+                .containsExactly(VALUE_TYPE_FUNCTION, VALUE_TYPE_STRING, VALUE_TYPE_IDENT);
+        assertThat(images.<PropertyValue>getValues().get(1).getStringValue())
+                .isEqualTo("/css/../images/wood.png");
+
+        PropertyDeclaration blendDeclaration = ruleset.getPropertyDeclarations().get(1);
+        assertThat(blendDeclaration.getCSSName()).isEqualTo(BACKGROUND_BLEND_MODE);
+        PropertyValue blendModes = (PropertyValue) blendDeclaration.getValue();
+        assertThat(blendModes.getPropertyValueType()).isEqualTo(VALUE_TYPE_LIST);
+        assertThat(blendModes.<PropertyValue>getValues())
+                .extracting(PropertyValue::getStringValue)
+                .containsExactly("normal", "multiply");
     }
 
     @Test

@@ -20,6 +20,7 @@
 package org.xhtmlrenderer.extend;
 
 import org.jspecify.annotations.Nullable;
+import org.xhtmlrenderer.css.constants.IdentValue;
 import org.xhtmlrenderer.css.parser.FSColor;
 import org.xhtmlrenderer.css.style.CalculatedStyle;
 import org.xhtmlrenderer.css.style.derived.BorderPropertySet;
@@ -63,6 +64,16 @@ public interface OutputDevice<T extends FSImage, FontType extends FSFont> {
 
     void setColor(FSColor color);
     void setOpacity(float opacity);
+
+    /**
+     * Applies a blend mode around one background layer. Backends that do not
+     * support blending render the layer normally.
+     */
+    default void pushBackgroundBlendMode(IdentValue blendMode) {
+    }
+
+    default void popBackgroundBlendMode() {
+    }
 
     void drawRect(int x, int y, int width, int height);
     void drawOval(int x, int y, int width, int height);

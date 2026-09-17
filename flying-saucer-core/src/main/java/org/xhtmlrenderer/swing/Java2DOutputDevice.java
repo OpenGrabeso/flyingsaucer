@@ -23,6 +23,7 @@ import com.google.errorprone.annotations.CheckReturnValue;
 import org.jspecify.annotations.Nullable;
 import org.xhtmlrenderer.css.parser.FSColor;
 import org.xhtmlrenderer.css.parser.FSRGBColor;
+import org.xhtmlrenderer.css.constants.IdentValue;
 import org.xhtmlrenderer.css.style.derived.FSLinearGradient;
 import org.xhtmlrenderer.css.style.derived.FSLinearGradient.StopValue;
 import org.xhtmlrenderer.extend.FSGlyphVector;
@@ -38,6 +39,7 @@ import org.xhtmlrenderer.render.RenderingContext;
 import javax.swing.*;
 import java.awt.AlphaComposite;
 import java.awt.Color;
+import java.awt.Composite;
 import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.LinearGradientPaint;
@@ -50,10 +52,13 @@ import java.awt.font.GlyphVector;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.awt.image.RescaleOp;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 
 public class Java2DOutputDevice extends AbstractOutputDevice<AWTFSImage, AWTFSFont> {
     private final Graphics2D _graphics;
+    private final Deque<Composite> backgroundComposites = new ArrayDeque<>();
 
     public Java2DOutputDevice(Graphics2D graphics) {
         _graphics = graphics;
@@ -208,6 +213,23 @@ public class Java2DOutputDevice extends AbstractOutputDevice<AWTFSImage, AWTFSFo
             AlphaComposite.SrcOver.derive(opacity)
         );
 	}
+
+    @Override
+    public void pushBackgroundBlendMode(IdentValue blendMode) {
+        Composite previous = _graphics.getComposite();
+        backgroundComposites.push(previous);
+        if (blendMode == IdentValue.MULTIPLY) {
+            float opacity = previous instanceof AlphaComposite alphaComposite
+                    ? alphaComposite.getAlpha()
+                    : 1.0f;
+            _graphics.setComposite(new MultiplyComposite(opacity));
+        }
+    }
+
+    @Override
+    public void popBackgroundBlendMode() {
+        _graphics.setComposite(backgroundComposites.pop());
+    }
 
 
     @Override
